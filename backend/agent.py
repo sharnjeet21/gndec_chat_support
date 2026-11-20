@@ -16,16 +16,11 @@ from openai import AsyncOpenAI
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
-from .vectorstore import (
-    get_retriever, encode_query, find_faculty_matches, find_fee_structure_matches,
-    find_library_matches, find_tnp_matches, find_institution_matches, find_principal_matches,
-    find_courses_matches, find_admission_matches, find_student_services_matches, find_fdp_matches,
-    find_hostel_matches, find_sports_matches,
-)
+from .vectorstore import get_retriever, encode_query
 from .llm.llm import call_model_async, call_model_async_stream as call_model_stream
 from .chat_store import save_message
 from .db import REDIS_URL, SESSION_TTL
-from .domain_guard import is_out_of_domain
+from .domain_guard import is_out_of_domain, GREETING_SENTINEL
 from .cache import global_semantic_cache
 from .verify import check_sensitive_or_unanswerable, verify_groundedness, strip_scrape_leaks, ABSTENTION_MESSAGE
 
@@ -50,9 +45,14 @@ OOD_TEXT = (
     "I only have knowledge about GNDEC. For inquiries regarding other institutions (such as GNDU, GNDPC, or other colleges), please refer to their respective official websites."
 )
 
-# --- Memory (keep existing for backward compatibility with other components) ---
+GREETING_TEXT = "Hello! How can I help you with GNDEC today?"
 
-_memory_store: Dict[str, ConversationBufferWindowMemory] = {}
+# --- Memory (keep existing for backward compatibility with other components) ---
+# Use OrderedDict for LRU eviction (max 1000 sessions)
+from collections import OrderedDict
+
+_memory_store: "OrderedDict[str, ConversationBufferWindowMemory]" = OrderedDict()
+_MAX_MEMORY_SESSIONS = 1000
 
 
 def format_source_item(doc: dict, index: int = 1) -> dict:
@@ -117,19 +117,25 @@ def format_source_item(doc: dict, index: int = 1) -> dict:
 # Matches queries like "give me the syllabus PDF", "send the brochure",
 # "share the fee structure document", "I want the timetable file", etc.
 FILE_REQUEST_PATTERNS = [
-    r"\b(give|send|share|provide|download|get)\s+(me\s+)?(the\s+)?(this\s+|that\s+)?(file|document|doc|pdf|brochure|syllabus|timetable|prospectus|circular|notice|form|report|link)\b",
+    r"\b(give|send|share|provide|download|get)\s+(me\s+)?(the\s+)?(this\s+|that\s+)?(file|document|doc|pdf|brochure|syllabus|prospectus|circular|notice|form|report|link)\b",
     r"\b(file|document|pdf|link|url)\s+(link|url|download)\b",
-    r"\b(can\s+i|could\s+i|may\s+i)\s+(get|have|download|see|view)\s+(the\s+)?(file|document|pdf|brochure|syllabus|timetable|fee\s+structure|admission\s+form)\b",
-    r"\bwhere\s+(can\s+i|to)\s+(find|get|download)\s+(the\s+)?(syllabus|brochure|timetable|fee\s+structure|admission\s+form|notice|circular|document|file)\b",
-    r"\b(link|url)\s+(for|of)\s+(the\s+)?(syllabus|brochure|timetable|fee|admission|notice|circular|document|file|pdf)\b",
+    r"\b(can\s+i|could\s+i|may\s+i)\s+(get|have|download|see|view)\s+(the\s+)?(file|document|pdf|brochure|syllabus|fee\s+structure|admission\s+form)\b",
+    r"\bwhere\s+(can\s+i|to)\s+(find|get|download)\s+(the\s+)?(syllabus|brochure|fee\s+structure|admission\s+form|notice|circular|document|file)\b",
+    r"\b(link|url)\s+(for|of)\s+(the\s+)?(syllabus|brochure|fee|admission|notice|circular|document|file|pdf)\b",
     r"\b(give|provide|send)\s+(me\s+)?(this\s+)?(file|document|pdf|doc|image|photo|picture)\b",
     r"\battach\s+(the\s+)?(file|document|pdf)\b",
-    r"\b(download|get)\s+(the\s+)?(fee\s+structure|admission\s+form|document|file|pdf|brochure|syllabus|timetable|prospectus|circular|notice|information\s+brochure)\b",
+    r"\b(download|get)\s+(the\s+)?(fee\s+structure|admission\s+form|document|file|pdf|brochure|syllabus|prospectus|circular|notice|information\s+brochure)\b",
     r"\b\w+\s+(ki\s+)?(pdf|file|document)\b",  # Punjabi/Hinglish: "syllabus ki pdf do"
     r"\b\w+\s+(ka|ki|ke)\s+(link|pdf|file)\b",   # Hinglish: "brochure ka link chahiye"
     r"\b(form|report|rules?|data|guidelines?|minutes?|policy|policies)\s+(download|file|pdf|link|document)?\b",  # "admission form", "placement report", "hostel rules pdf"
     r"\b(admission|application|scholarship|hostel|placement|training|exam|bos|phd|library)\s+(form|report|rules?|data|guidelines?|minutes?|policy|circular|notice|pdf|document|link)\b",
-    r"\b(brochure|prospectus|syllabus|timetable|datesheet|fee\s+structure|result|marksheet|question\s+paper)\b.*\b(file|pdf|link|download|document)\b",
+    r"\b(brochure|prospectus|syllabus|datesheet|fee\s+structure|result|marksheet|question\s+paper)\b.*\b(file|pdf|link|download|document)\b",
+    # Timetable is handled specially: only explicit file-intent queries (e.g. "CSE timetable file",
+    # "timetable PDF", "download timetable") are treated as file requests. Generic "give me timetable"
+    # queries are routed to the syllabus/timetable index by is_file_request() instead.
+    r"\b(give\s+me|send\s+me|provide|download|share)\s+(me\s+)?(the\s+|a\s+|an\s+)?(cse|ece|me|mech|ce|civil|ee|it|arch)?\s*(timetable|time\s+table)\b",
+    r"\b(timetable|time\s+table)\s+(file|pdf|document|download)\b",
+    r"\b(file|pdf|document|download)\s+(of\s+)?(the\s+)?(cse|ece|me|mech|ce|civil|ee|it|arch)?\s*(timetable|time\s+table)\b",
 ]
 
 FILE_EXTENSIONS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
@@ -182,7 +188,7 @@ def _load_syllabus_index() -> List[dict]:
 def is_syllabus_request(query: str) -> bool:
     """True if the query is asking for a syllabus/study scheme (any year/branch)."""
     q = query.lower()
-    return bool(re.search(r"\b(syllabus|syllabi|study\s+scheme|scheme|curriculum|course\s+scheme)\b", q))
+    return bool(re.search(r"\b(syllabus|syllabi|study\s+scheme|scheme|curriculum|course\s+scheme|timetable|time\s+table)\b", q))
 
 
 def _detect_branch(query: str) -> Optional[str]:
@@ -373,6 +379,11 @@ def search_file_index(query: str, limit: int = 10) -> List[dict]:
 
 def is_file_request(query: str) -> bool:
     """Return True if the user is asking for a downloadable file/link."""
+    q_lower = query.lower()
+    # If the query mentions "timetable" but NOT "syllabus", route to the
+    # syllabus/timetable index rather than the general file index.
+    if re.search(r"\btimetable\b|\btime\s+table\b", q_lower) and not re.search(r"\bsyllabus\b", q_lower):
+        return True
     if FILE_REQUEST_RE.search(query):
         return True
     # Syllabus/study-scheme requests are always treated as file requests
@@ -546,26 +557,44 @@ def get_file_links_for_query(query: str, sources: Optional[List[dict]] = None, l
 
 
 def _get_memory(phone: str, session_id: str) -> ConversationBufferWindowMemory:
-    """Retrieve or create a ConversationBufferWindowMemory for the session."""
+    """Retrieve or create a ConversationBufferWindowMemory for the session.
+
+    Uses LRU eviction: if the store reaches _MAX_MEMORY_SESSIONS, the least
+    recently used session is dropped first.
+    """
     key = f"{phone}:{session_id}"
-    if key not in _memory_store:
-        try:
-            history = RedisChatMessageHistory(
-                session_id=key,
-                url=REDIS_URL,
-                ttl=SESSION_TTL,
-            )
-        except Exception as e:
-            logging.warning(f"Redis unavailable, using in-memory history: {e}")
-            history = ChatMessageHistory()
-        _memory_store[key] = ConversationBufferWindowMemory(
-            k=10,
-            chat_memory=history,
-            return_messages=True,
-            memory_key="chat_history",
-            input_key="input",
+
+    # If key already exists, move it to end (most recently used) and return it
+    if key in _memory_store:
+        _memory_store.move_to_end(key)
+        return _memory_store[key]
+
+    # Create new session memory
+    try:
+        history = RedisChatMessageHistory(
+            session_id=key,
+            url=REDIS_URL,
+            ttl=SESSION_TTL,
         )
-    return _memory_store[key]
+    except Exception as e:
+        logging.warning(f"Redis unavailable, using in-memory history: {e}")
+        history = ChatMessageHistory()
+
+    memory = ConversationBufferWindowMemory(
+        k=10,
+        chat_memory=history,
+        return_messages=True,
+        memory_key="chat_history",
+        input_key="input",
+    )
+
+    # Evict oldest entries if we're at capacity
+    while len(_memory_store) >= _MAX_MEMORY_SESSIONS:
+        _, evicted_key = _memory_store.popitem(last=False)
+        logging.info(f"[LRU] Evicted session {evicted_key} from memory store")
+
+    _memory_store[key] = memory
+    return memory
 
 
 # --- Helper functions for backward compatibility ---
@@ -676,24 +705,6 @@ def build_direct_faculty_response(sources: List[dict], lang: str) -> str:
             parts.append(f"**{question}**\n{answer}\n")
 
     return "\n".join(parts)
-
-
-def _normalize_structured_source(src: dict) -> dict:
-    """Normalize a retrieval item into a flat source dict with answer/question/source_file."""
-    answer = src.get("answer") or src.get("content", "")
-    source_file = (
-        src.get("source_file")
-        or (src.get("metadata") or {}).get("source_file")
-        or src.get("metadata", {}).get("source")
-        or "unknown"
-    )
-    return {
-        "source_file": source_file,
-        "content": src.get("content", ""),
-        "answer": answer,
-        "question": src.get("question", ""),
-        "metadata": src.get("metadata") or {},
-    }
 
 
 def build_direct_response(sources: List[dict], lang: str) -> str:
@@ -848,341 +859,165 @@ def _resolve_fallback_answer(
     return answer, fallback_status
 
 
-async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto") -> Dict[str, Any]:
+async def _answer_core(
+    query: str,
+    phone: str,
+    session_id: str,
+    lang: str = "auto",
+    stream: bool = False,
+) -> AsyncGenerator[Dict[str, Any], None]:
     """
-    Synchronous answer endpoint - now uses the unified RAG pipeline.
+    Shared answer pipeline used by both the sync and streaming endpoints.
 
-    Returns: {"answer": str, "sources": List[dict], "cached": bool, "verification_status": str}
+    Encapsulates every stage that used to be duplicated between ``answer_sync``
+    and ``answer_stream``:
+
+      * domain guard (greeting / out-of-domain fast paths)
+      * sensitive / unanswerable abstention
+      * semantic-cache lookup (``stream=False`` only — streaming answers are not
+        cached, matching the previous behaviour)
+      * RAG pipeline execution (``answer_query``)
+      * source assembly (retrieval docs, falling back to generation citations)
+      * file / link request handling
+      * LLM-unavailable fallback resolution (structured → extractive)
+      * verification-status resolution
+      * in-memory conversation persistence (``stream=True`` only)
+      * durable chat-history persistence (both)
+      * semantic-cache storage (``stream=False`` only)
+
+    It ``yield``s dictionaries tagged with a ``type`` so each caller can translate
+    them into its own wire format:
+
+      * ``{"type": "result", "response": {...}}`` — final structured response
+        (sync mode yields exactly one of these and returns).
+      * ``{"type": "sources", "sources": [...]}``
+      * ``{"type": "file_links", "file_links": [...]}``
+      * ``{"type": "content", "delta": str}``
+      * ``{"type": "meta", "verification_status": ..., "request_id": ...}``
+      * ``{"type": "blocked", "message": str}``
+      * ``{"type": "error", "message": str}``
+
+    ``stream`` only changes which chunks are emitted and when persistence/cache
+    writes happen; it never changes the answer content, so both endpoints stay
+    consistent.
     """
+    # ── Input validation & toxicity check (stream-only, per prior behaviour) ──
+    if stream:
+        if not query or not query.strip():
+            yield {"type": "blocked", "message": "Empty query"}
+            return
+        toxic, _ = await check_toxicity(query)
+        if toxic:
+            yield {"type": "blocked", "message": WARNING_TEXT}
+            return
+
     try:
-        # ── Domain guardrail: block out-of-domain queries before pipeline ───────
+        # ── Greeting / out-of-domain fast-path (no LLM/retrieval) ───────────
         try:
-            if await asyncio.to_thread(is_out_of_domain, query):
-                return {
-                    "answer": OOD_TEXT,
-                    "sources": [],
-                    "cached": False,
-                    "verification_status": "ungrounded",
-                    "blocked": True,
-                }
+            domain_result = await asyncio.to_thread(is_out_of_domain, query)
+            if domain_result == GREETING_SENTINEL:
+                if stream:
+                    yield {"type": "content", "delta": GREETING_TEXT}
+                else:
+                    yield {"type": "result", "response": {
+                        "answer": GREETING_TEXT,
+                        "sources": [],
+                        "cached": False,
+                        "verification_status": "grounded",
+                    }}
+                return
+            if domain_result:
+                if stream:
+                    yield {"type": "blocked", "message": OOD_TEXT}
+                else:
+                    yield {"type": "result", "response": {
+                        "answer": OOD_TEXT,
+                        "sources": [],
+                        "cached": False,
+                        "verification_status": "ungrounded",
+                        "blocked": True,
+                    }}
+                return
         except Exception as e:
             logging.warning(f"Domain guard check failed for query '{query}': {e}")
 
-        # ── Honest abstention / sensitive-query filter ─────────────────────────
+        # ── Honest abstention / sensitive-query filter ───────────────────────
         try:
             abstention_answer = check_sensitive_or_unanswerable(query)
             if abstention_answer:
-                return {
-                    "answer": abstention_answer,
-                    "sources": [],
-                    "cached": False,
-                    "verification_status": "ungrounded",
-                    "blocked": True,
-                }
+                if stream:
+                    yield {"type": "blocked", "message": abstention_answer}
+                else:
+                    yield {"type": "result", "response": {
+                        "answer": abstention_answer,
+                        "sources": [],
+                        "cached": False,
+                        "verification_status": "ungrounded",
+                        "blocked": True,
+                    }}
+                return
         except Exception as e:
             logging.warning(f"Sensitive query check failed for query '{query}': {e}")
 
-        # ── Semantic cache lookup ─────────────────────────────────────────
-        try:
-            q_vec = encode_query(query)
-            cache_hit = global_semantic_cache.lookup(query, q_vec)
-            if cache_hit:
-                return {
-                    "answer": cache_hit.get("answer", ""),
-                    "sources": cache_hit.get("sources", []),
-                    "cached": True,
-                    "verification_status": cache_hit.get("verification_status", "grounded"),
-                    "cached_at": cache_hit.get("cached_at"),
-                }
-        except Exception as e:
-            logging.warning(f"Cache lookup failed for query '{query}': {e}")
+        # ── Semantic cache lookup (sync only) ───────────────────────────────
+        if not stream:
+            try:
+                q_vec = encode_query(query)
+                cache_hit = global_semantic_cache.lookup(query, q_vec)
+                if cache_hit:
+                    yield {"type": "result", "response": {
+                        "answer": cache_hit.get("answer", ""),
+                        "sources": cache_hit.get("sources", []),
+                        "cached": True,
+                        "verification_status": cache_hit.get("verification_status", "grounded"),
+                        "cached_at": cache_hit.get("cached_at"),
+                    }}
+                    return
+            except Exception as e:
+                logging.warning(f"Cache lookup failed for query '{query}': {e}")
 
-        # ── Early structured lookup for fee & faculty queries ──────────────────
-        # Direct structured lookups require BOTH a keyword match AND a structured
-        # source with source_file == "_structured_fee" / "_structured_faculty".
-        # Retrieval may not return structured sources if FAISS/BM25 doesn't match
-        # them well, so we explicitly run the structured matchers here.
-        structured_sources: List[dict] = []
-        try:
-            q_lower = query.lower()
-
-            # Fee queries
-            if any(kw in q_lower for kw in ["fee", "fees", "tuition", "cost", "charges", "price", "pms", "post matric", "scholarship", "concession", "tfw"]):
-                fee_docs = await asyncio.to_thread(find_fee_structure_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in fee_docs
-                    if (d.metadata or {}).get("source_file") == "_structured_fee"
-                ])
-
-            # Faculty queries (includes name-based, designation, email, principal, HOD, TPO)
-            faculty_kw = ["faculty", "professor", "teacher", "hod", "head", "department head", "staff",
-                          "principal", "director", "designation", "email", "dr ", "mr ", "ms ",
-                          "qualification", "department", "tpo", "training and placement officer",
-                          "placement officer"]
-            if any(kw in q_lower for kw in faculty_kw):
-                faculty_docs = await asyncio.to_thread(find_faculty_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in faculty_docs
-                ])
-
-            # Course/program queries — load ALL courses_offered.json entries for full coverage
-            # Skip if query is primarily about admission (to avoid course docs dominating admission answers)
-            admission_kw_present = any(kw in q_lower for kw in ["admission", "admissions", "admit", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "counseling", "counselling", "entrance", "jee", "gate", "process", "procedure", "steps", "how to apply", "apply", "document", "certificate", "domicile"])
-            if not admission_kw_present and any(kw in q_lower for kw in ["course", "courses", "program", "programs", "branch", "branches", "degree", "degrees",
-                                              "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.com", "b.voc", "b.arch", "phd", "ph.d", "doctoral",
-                                              "duration", "specialization", "specializations", "lateral", "leet", "ug", "pg",
-                                              "ਕੋਰਸ", "ਪ੍ਰੋਗਰਾਮ", "ਬ੍ਰਾਂਚ", "ਪੜ੍ਹਾਏ", "ਜਾਣਦੇ", "ਕਿਹੜੇ"]):
-                course_docs = await asyncio.to_thread(find_courses_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in course_docs
-                ])
-                # Also load all courses_offered.json entries directly
-                try:
-                    from .vectorstore import COURSES_PATH
-                    if os.path.exists(COURSES_PATH):
-                        with open(COURSES_PATH, "r", encoding="utf-8") as _f:
-                            for entry in json.load(_f):
-                                structured_sources.append(_normalize_structured_source({
-                                    "content": f"Q: {entry.get('question','')}\nA: {entry.get('answer','')}",
-                                    "metadata": {"source_file": "_structured_courses", "section": entry.get("section", "Courses")},
-                                    "source_file": "_structured_courses",
-                                    "answer": entry.get("answer", ""),
-                                    "question": entry.get("question", ""),
-                                }))
-                except Exception as _e:
-                    logging.warning(f"Could not load courses_offered.json entries: {_e}")
-
-            # Admission queries — load ALL admission_process.json Q&A pairs so the
-            # direct response covers procedure, entrance exam, counseling, quotas, etc.
-            if any(kw in q_lower for kw in ["admission", "admissions", "admit", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "counseling", "counselling", "entrance", "jee", "gate", "process", "procedure", "steps", "how to apply", "apply"]):
-                adm_docs = await asyncio.to_thread(find_admission_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in adm_docs
-                ])
-                # Also load all admission_process.json entries for comprehensive coverage
-                try:
-                    from .vectorstore import ADMISSION_PATH
-                    if os.path.exists(ADMISSION_PATH):
-                        with open(ADMISSION_PATH, "r", encoding="utf-8") as _f:
-                            for entry in json.load(_f):
-                                structured_sources.append(_normalize_structured_source({
-                                    "content": f"Q: {entry.get('question','')}\nA: {entry.get('answer','')}",
-                                    "metadata": {"source_file": "_structured_admission", "section": entry.get("section", "Admissions")},
-                                    "source_file": "_structured_admission",
-                                    "answer": entry.get("answer", ""),
-                                    "question": entry.get("question", ""),
-                                }))
-                except Exception as _e:
-                    logging.warning(f"Could not load admission_process.json entries: {_e}")
-
-            # Principal queries
-            if any(kw in q_lower for kw in ["principal", "hod of ", "head of "]):
-                principal_docs = await asyncio.to_thread(find_principal_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in principal_docs
-                ])
-
-            # Library queries
-            if any(kw in q_lower for kw in ["library", "central library", "e-resource", "e-resources", "journal", "book", "books", "reading room", "reference section", "departmental library"]):
-                library_docs = await asyncio.to_thread(find_library_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in library_docs
-                ])
-
-            # TNP / Placement queries
-            if any(kw in q_lower for kw in ["placement", "placements", "training", "tnp", "mock interview", "internship", "campus placement", "placement cell", "career guidance", "recruitment"]):
-                tnp_docs = await asyncio.to_thread(find_tnp_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in tnp_docs
-                ])
-
-            # Sports queries — bypass institution gate since "campus" triggers institution matcher
-            if any(kw in q_lower for kw in ["sports", "sport", "gymnasium", "gym", "ground", "playground", "stadium", "swimming pool", "pool", "indoor", "outdoor", "cricket", "football", "basketball", "volleyball", "badminton", "table tennis", "tennis", "athletics", "fitness", "recreation", "sports facilities", "sports complex"]):
-                sports_docs = await asyncio.to_thread(find_sports_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in sports_docs
-                ])
-
-            # Institution queries
-            if any(kw in q_lower for kw in ["autonomous", "affiliated", "affiliation", "university", "ikgptu", "naac", "accreditation", "accredited", "grade", "aicte", "ugc", "established", "founded", "when was", "history", "nankana", "trust", "nset", "location", "address", "campus", "about college", "college profile"]):
-                inst_docs = await asyncio.to_thread(find_institution_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in inst_docs
-                ])
-
-            # Admission queries
-            if any(kw in q_lower for kw in ["admission", "admissions", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "documents required", "counseling", "counselling", "class 10", "domicile", "lateral entry", "jee", "main"]):
-                adm_docs = await asyncio.to_thread(find_admission_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in adm_docs
-                ])
-
-            # Hostel/Facilities queries
-            if any(kw in q_lower for kw in ["hostel", "hostels", "accommodation", "room", "mess", "boys hostel", "girls hostel", "hostel admission", "hostel fee", "hostel facilities", "hostel rules"]):
-                hostel_docs = await asyncio.to_thread(find_hostel_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in hostel_docs
-                ])
-
-            # Sports queries
-            if any(kw in q_lower for kw in ["sports", "sport", "gymnasium", "gym", "ground", "playground", "stadium", "swimming pool", "pool", "indoor", "outdoor", "cricket", "football", "basketball", "volleyball", "badminton", "table tennis", "tennis", "athletics", "fitness", "recreation", "sports facilities", "sports complex"]):
-                sports_docs = await asyncio.to_thread(find_sports_matches, query)
-                structured_sources.extend([
-                    _normalize_structured_source({
-                        "content": d.page_content,
-                        "metadata": d.metadata,
-                        "source_file": d.metadata.get("source_file"),
-                        "answer": (d.metadata or {}).get("answer", ""),
-                        "question": (d.metadata or {}).get("question", ""),
-                    })
-                    for d in sports_docs
-                ])
-        except Exception as e:
-            logging.warning(f"Structured direct lookup failed for query '{query}': {e}")
-
-        if structured_sources:
-            answer = build_direct_response(structured_sources, lang)
-            formatted = [format_source_item(s, i + 1) for i, s in enumerate(structured_sources)]
-            # File request: search file index + sources for downloadable links
-            file_links = None
-            if is_file_request(query):
-                file_links = get_file_links_for_query(query, formatted, limit=10)
-                fla = build_file_answer_from_index(query, lang, limit=10)
-                if fla:
-                    answer = f"{answer}\n\n{fla}"
-            resp = {
-                "answer": answer,
-                "sources": formatted,
-                "cached": False,
-                "verification_status": "grounded",
-            }
-            if file_links:
-                resp["file_links"] = file_links
-            return resp
-
-        # Run the RAG pipeline
+        # ── Run the RAG pipeline (structured lookups run inside retrieval) ──
         ctx = await answer_query(query, phone, session_id, lang)
 
-        # Convert pipeline context to legacy response format
+        # ── Pipeline errors: fall back to structured/extractive answer ──────
         if ctx.errors:
-            # Fallback: try extractive answer from retrieved sources without LLM
             sources = []
             if ctx.retrieval and ctx.retrieval.combined_documents:
                 sources = [
                     format_source_item(doc, i + 1)
                     for i, doc in enumerate(ctx.retrieval.combined_documents)
                 ]
-                # If structured sources were retrieved but LLM failed,
-                # fall back to direct structured responses.
                 answer = build_direct_response(sources, lang)
+                if not answer:
+                    answer = _build_extractive_answer(query, sources, lang)
                 if answer:
-                    return {
+                    response = {
                         "answer": answer,
                         "sources": sources,
                         "cached": False,
                         "verification_status": "partially_grounded",
                         "error": ctx.errors[-1] if ctx.errors else "LLM unavailable",
                     }
-                answer = _build_extractive_answer(query, sources, lang)
-                if answer:
-                    return {
-                        "answer": answer,
-                        "sources": sources,
-                        "cached": False,
-                        "verification_status": "partially_grounded",
-                        "error": ctx.errors[-1] if ctx.errors else "LLM unavailable",
-                    }
-            return {
-                "answer": "I'm experiencing technical difficulties. Please try again.",
-                "sources": sources,
-                "cached": False,
-                "error": ctx.errors[-1] if ctx.errors else "Unknown error"
-            }
+                    if stream:
+                        yield {"type": "sources", "sources": sources}
+                        yield {"type": "content", "delta": answer}
+                    else:
+                        yield {"type": "result", "response": response}
+                    return
+            error_message = ctx.errors[-1] if ctx.errors else "Unknown error"
+            if stream:
+                yield {"type": "error", "message": "I'm experiencing technical difficulties. Please try again."}
+            else:
+                yield {"type": "result", "response": {
+                    "answer": "I'm experiencing technical difficulties. Please try again.",
+                    "sources": sources,
+                    "cached": False,
+                    "error": error_message,
+                }}
+            return
 
-        answer = ""
-        if ctx.generation and ctx.generation.answer:
-            answer = ctx.generation.answer
-
+        # ── Assemble sources (retrieval docs, else generation citations) ────
         sources = []
-        verification_status = "unknown"
-
         if ctx.retrieval and ctx.retrieval.combined_documents:
             sources = [
                 format_source_item(doc, i + 1)
@@ -1194,155 +1029,136 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
                 for i, doc in enumerate(ctx.generation.citations)
             ]
 
-        # If LLM unavailable, fall back to structured/extractive answer
-        answer, fallback_status = _resolve_fallback_answer(query, answer, sources, lang)
+        # ── File / link request handling ────────────────────────────────────
+        # For streaming, emit the structured file-links chunk up front (as the
+        # sources chunk was); the human-readable link answer is appended to the
+        # text below for both modes.
+        file_links = None
+        if is_file_request(query):
+            file_links = get_file_links_for_query(query, sources, limit=10)
+            if stream and file_links:
+                yield {"type": "sources", "sources": sources}
+                yield {"type": "file_links", "file_links": file_links}
+
+        raw_answer = ctx.generation.answer if (ctx.generation and ctx.generation.answer) else ""
+
+        # ── LLM-unavailable fallback resolution (structured → extractive) ───
+        answer, fallback_status = _resolve_fallback_answer(query, raw_answer, sources, lang)
+
+        # Append file-link answer to the final answer (both modes)
+        if is_file_request(query):
+            fla = build_file_answer_from_index(query, lang, limit=10)
+            if fla:
+                answer = f"{answer}\n\n{fla}" if answer else fla
+
+        # ── Verification status ─────────────────────────────────────────────
         if fallback_status:
             verification_status = fallback_status
         elif answer.startswith("Based on GNDEC records"):
             verification_status = "partially_grounded"
         elif ctx.verification:
             verification_status = ctx.verification.status.value if hasattr(ctx.verification.status, 'value') else str(ctx.verification.status)
+        else:
+            verification_status = "unknown"
 
-        # Check if cached (based on pipeline metadata)
         cached = ctx.metadata.get("cached", False) if ctx.metadata else False
 
-        # ── File/link request: append downloadable links to the answer ────
-        file_links = None
-        if is_file_request(query):
-            file_links = get_file_links_for_query(query, sources, limit=10)
-            fla = build_file_answer_from_index(query, lang, limit=10)
-            if fla:
-                answer = f"{answer}\n\n{fla}" if answer else fla
-
-        response = {
-            "answer": answer,
-            "sources": sources,
-            "cached": cached,
-            "verification_status": verification_status,
-            "request_id": ctx.request_id,
-        }
-        if file_links:
-            response["file_links"] = file_links
-
-        # ── Store in semantic cache ───────────────────────────────────────
-        try:
-            global_semantic_cache.store(query, None, response)
-        except Exception as e:
-            logging.warning(f"Cache store failed for query '{query}': {e}")
-
-        # ── Persist chat history (non-fatal) ──────────────────────────────
-        try:
-            await save_message(phone, session_id, "user", query)
-            await save_message(phone, session_id, "assistant", answer)
-        except Exception as e:
-            logging.warning(f"History persistence failed (non-fatal): {e}")
-
-        return response
-
-    except Exception as e:
-        logging.exception(f"answer_sync failed for query: {query}")
-        return {
-            "answer": "I'm experiencing technical difficulties. Please try again.",
-            "sources": [],
-            "cached": False,
-            "error": str(e)
-        }
-
-
-async def answer_stream(query: str, phone: str, session_id: str, lang: str = "auto") -> AsyncGenerator[str, None]:
-    """
-    Streaming answer endpoint - uses RAG pipeline for retrieval/generation,
-    then streams the answer with verification.
-    """
-    # Input validation
-    if not query or not query.strip():
-        yield json.dumps({"type": "blocked", "message": "Empty query"}) + "\n"
-        return
-
-    # Input moderation
-    toxic, _ = await check_toxicity(query)
-    if toxic:
-        yield json.dumps({"type": "blocked", "message": WARNING_TEXT}) + "\n"
-        return
-
-    if await asyncio.to_thread(is_out_of_domain, query):
-        yield json.dumps({"type": "blocked", "message": OOD_TEXT}) + "\n"
-        return
-
-    # Sensitive / unanswerable query abstention
-    sensitive_refusal = check_sensitive_or_unanswerable(query)
-    if sensitive_refusal:
-        yield json.dumps({"type": "blocked", "message": sensitive_refusal}) + "\n"
-        return
-
-    # Run RAG pipeline (non-streaming internally, then stream output)
-    try:
-        ctx = await answer_query(query, phone, session_id, lang)
-
-        # Send sources first
-        sources = []
-        if ctx.retrieval and ctx.retrieval.combined_documents:
-            sources = [
-                format_source_item(doc, i + 1)
-                for i, doc in enumerate(ctx.retrieval.combined_documents)
-            ]
-        yield json.dumps({"type": "sources", "sources": sources}) + "\n"
-
-        # File request: also send structured file links chunk
-        file_links = None
-        if is_file_request(query):
-            file_links = get_file_links_for_query(query, sources, limit=10)
-            if file_links:
-                yield json.dumps({"type": "file_links", "file_links": file_links}) + "\n"
-
-        # Stream the answer
-        raw_answer = ctx.generation.answer if (ctx.generation and ctx.generation.answer) else ""
-        answer, fallback_status = _resolve_fallback_answer(query, raw_answer, sources, lang)
-        if answer:
+        # ── In-memory conversation memory (stream only, per prior behaviour) ─
+        if stream and answer:
             memory = _get_memory(phone, session_id)
-
-            # Append file links to the streamed answer
-            if is_file_request(query):
-                fla = build_file_answer_from_index(query, lang, limit=10)
-                if fla:
-                    answer = f"{answer}\n\n{fla}"
-
-            # Check verification status
-            verification_status = fallback_status or "unknown"
-            if not fallback_status and ctx.verification:
-                verification_status = ctx.verification.status.value if hasattr(ctx.verification.status, 'value') else str(ctx.verification.status)
-
-            # Stream in chunks (lines)
-            for line in answer.split("\n"):
-                yield json.dumps({"type": "content", "delta": line + "\n"}) + "\n"
-                await asyncio.sleep(0.002)
-
-            # Save to memory and persistence (non-fatal: stream must still complete)
             try:
                 memory.chat_memory.add_user_message(query)
                 memory.chat_memory.add_ai_message(answer)
             except Exception as e:
                 logging.warning(f"Memory save failed (non-fatal): {e}")
+
+        # ── Emit answer ──────────────────────────────────────────────────────
+        if stream:
+            # Send sources first so the client can render citations while the
+            # answer streams in. (Skipped when already sent above for file links.)
+            if not (is_file_request(query) and file_links):
+                yield {"type": "sources", "sources": sources}
+            if answer:
+                for line in answer.split("\n"):
+                    yield {"type": "content", "delta": line + "\n"}
+                    await asyncio.sleep(0.002)
+            else:
+                yield {"type": "content", "delta": "I do not have information about that."}
+        else:
+            response = {
+                "answer": answer,
+                "sources": sources,
+                "cached": cached,
+                "verification_status": verification_status,
+                "request_id": ctx.request_id,
+            }
+            if file_links:
+                response["file_links"] = file_links
+            yield {"type": "result", "response": response}
+
+        # ── Persist chat history (durable; both modes, non-fatal) ───────────
+        if answer:
             try:
                 await save_message(phone, session_id, "user", query)
                 await save_message(phone, session_id, "assistant", answer)
             except Exception as e:
-                logging.warning(f"Persistence save failed (non-fatal): {e}")
+                logging.warning(f"History persistence failed (non-fatal): {e}")
 
-            # Add verification metadata at the end
-            yield json.dumps({
-                "type": "meta",
-                "verification_status": verification_status,
-                "request_id": ctx.request_id,
-            }) + "\n"
+        # ── Store in semantic cache (sync only) ─────────────────────────────
+        if not stream and answer:
+            try:
+                global_semantic_cache.store(query, None, {
+                    "answer": answer,
+                    "sources": sources,
+                    "cached": False,
+                    "verification_status": verification_status,
+                })
+            except Exception as e:
+                logging.warning(f"Cache store failed for query '{query}': {e}")
 
+        if stream:
+            yield {"type": "meta", "verification_status": verification_status, "request_id": ctx.request_id}
             logging.info(f"Stream completed successfully (verification: {verification_status})")
-        else:
-            yield json.dumps({"type": "content", "delta": "I do not have information about that."}) + "\n"
 
     except Exception as e:
-        logging.exception(f"answer_stream failed for query: {query}")
-        yield json.dumps({"type": "error", "message": "I'm experiencing technical difficulties. Please try again."}) + "\n"
+        logging.exception(f"answer_core failed for query: {query}")
+        if stream:
+            yield {"type": "error", "message": "I'm experiencing technical difficulties. Please try again."}
+        else:
+            yield {"type": "result", "response": {
+                "answer": "I'm experiencing technical difficulties. Please try again.",
+                "sources": [],
+                "cached": False,
+                "error": str(e),
+            }}
+
+
+async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto") -> Dict[str, Any]:
+    """
+    Synchronous answer endpoint - thin wrapper over ``_answer_core``.
+
+    Returns: {"answer": str, "sources": List[dict], "cached": bool, "verification_status": str}
+    """
+    async for chunk in _answer_core(query, phone, session_id, lang, stream=False):
+        if chunk.get("type") == "result":
+            return chunk["response"]
+    # _answer_core always yields exactly one result chunk; this is a safety net.
+    return {
+        "answer": "I'm experiencing technical difficulties. Please try again.",
+        "sources": [],
+        "cached": False,
+        "error": "no result produced",
+    }
+
+
+async def answer_stream(query: str, phone: str, session_id: str, lang: str = "auto") -> AsyncGenerator[str, None]:
+    """
+    Streaming answer endpoint - thin wrapper over ``_answer_core``.
+
+    Translates the shared pipeline chunks into the SSE JSON-chunk wire format.
+    """
+    async for chunk in _answer_core(query, phone, session_id, lang, stream=True):
+        yield json.dumps(chunk) + "\n"
 
 
 async def clear_redis_session(phone: str, session_ids: Iterable[str]) -> bool:

@@ -72,8 +72,13 @@ EXTERNAL_INSTITUTION_REGEX = re.compile("|".join(EXTERNAL_INSTITUTIONS_PATTERNS)
 GNDEC_REGEX = re.compile(r"\b(gndec|gne|guru nanak dev engineering college|guru nanak dev engg college|gne ludhiana|gndec ludhiana|here|our college)\b", flags=re.IGNORECASE)
 
 OOD_PATTERNS = [
-    r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl|cricket|football match|olympics|fifa world cup|who won (the|ipl|cricket))\b",
-    r"\b(write|create|implement|debug|code|generate|give me|show me)\b.*?\b(program|script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
+    # NOTE: keep comma separators — patterns are joined with "|" (no separator), so
+    # a missing comma would concatenate these two patterns into one broken regex.
+    r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl|cricket|football match|olympics|fifa world cup)\b",
+    # "who won" + sport/event anywhere in the query, e.g. "who won IPL 2025", "who won the world cup"
+    r"\bwho won\b.*\b(ipl|cricket|fifa|olympics|world cup|match|final|trophy)\b",
+    # Coding requests, e.g. "write a python program", "tell me python program", "show me a java script"
+    r"\b(write|create|implement|debug|code|generate|give me|show me|tell me)\b.*?\b(program|scripts?|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
     r"\b(solve (this|the|an|a)?\s*equation|math problem|differentiate|integrate|calculate derivative|theory of relativity|albert einstein|quantum mechanics|quantum entanglement|quantum computing|speed of light|black hole|photosynthesis|mitochondria|gravitation|thermodynamics|nuclear fission|periodic table)\b",
     r"\b\d+[xX]\s*[\^\*]\s*\d+\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",   # polynomial equation like 4x^2 + 12x + 9 = 0
     r"\b(x\s*[\^\*]\s*2|x\s*\*\s*x|x\s*2)\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",  # x^2 equation
@@ -82,11 +87,15 @@ OOD_PATTERNS = [
 OOD_REGEX = re.compile("|".join(OOD_PATTERNS), flags=re.IGNORECASE)
 
 
-def is_out_of_domain(query: str) -> bool:
+GREETING_SENTINEL = "GREETING"
+
+
+def is_out_of_domain(query: str) -> bool | str:
     """
     Returns True if the query is strictly out of domain (unrelated to GNDEC).
+    Returns "GREETING" sentinel if the query is a simple greeting.
     Uses a hybrid approach:
-    1. Conversational greetings allow-list
+    1. Conversational greetings allow-list (returns GREETING_SENTINEL)
     2. Explicit non-college intent reject-list (coding, external institutions)
     3. College terminology allow-list (multilingual/slang aware)
     4. FAISS dense semantic similarity threshold fallback
@@ -98,7 +107,7 @@ def is_out_of_domain(query: str) -> bool:
 
     # 1. Greetings / conversational starters
     if any(q_lower == g or q_lower.startswith(g + " ") for g in GREETINGS):
-        return False
+        return GREETING_SENTINEL
 
     # 2. Definite out-of-domain patterns (coding, global politics, recipes)
     if OOD_REGEX.search(q_lower):

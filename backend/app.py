@@ -5,6 +5,7 @@ GNDEC College AI Assistant — FastAPI Backend
 Provides REST endpoints for the GNDEC RAG chatbot.
 """
 
+import asyncio
 import logging
 import os
 
@@ -90,10 +91,10 @@ async def start_session(phone: str = Query(...), session_id: str = Query(...)):
 
 @app.get("/api/ask")
 async def ask(
-    phone: str = Query(...),
-    session_id: str = Query(...),
-    q: str = Query(...),
-    lang: str = Query("auto"),
+    phone: str = Query(..., max_length=50),
+    session_id: str = Query(..., max_length=50),
+    q: str = Query(..., max_length=500),
+    lang: str = Query("auto", pattern="^(auto|en|hi|pa)$"),
 ):
     """Synchronous (non-streaming) answer endpoint."""
     if not phone or not session_id:
@@ -104,12 +105,53 @@ async def ask(
     return JSONResponse(res)
 
 
+async def _with_keepalive(gen, interval: float = 20.0):
+    """
+    Wrap the answer stream with SSE keepalive comments.
+
+    Yields ": keepalive\\n\\n" whenever no chunk has been produced for `interval`
+    seconds. SSE comment lines are ignored by standard EventSource clients, so
+    they add no visible output, but they keep bytes flowing so
+    nginx/load-balancer read timeouts (typically 30-60s of inactivity) are not
+    hit during long LLM generations. The frontend's raw-JSON stream reader may
+    log a harmless "Invalid JSON chunk" warning for the comment line; it is
+    skipped and does not affect rendering.
+    """
+    it = gen.__aiter__()
+    pending = asyncio.ensure_future(it.__anext__())
+    try:
+        while True:
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield ": keepalive\n\n"
+                continue
+            try:
+                chunk = pending.result()
+            except StopAsyncIteration:
+                break
+            pending = asyncio.ensure_future(it.__anext__())
+            yield chunk
+    finally:
+        if not pending.done():
+            pending.cancel()
+            try:
+                await pending
+            except (asyncio.CancelledError, StopAsyncIteration):
+                pass
+        aclose = getattr(gen, "aclose", None)
+        if aclose:
+            try:
+                await aclose()
+            except (asyncio.CancelledError, StopAsyncIteration):
+                pass
+
+
 @app.get("/api/ask_stream")
 async def ask_stream_route(
-    phone: str = Query(...),
-    session_id: str = Query(...),
-    q: str = Query(...),
-    lang: str = Query("auto"),
+    phone: str = Query(..., max_length=50),
+    session_id: str = Query(..., max_length=50),
+    q: str = Query(..., max_length=500),
+    lang: str = Query("auto", pattern="^(auto|en|hi|pa)$"),
 ):
     """Streaming answer endpoint — returns JSON chunks via SSE."""
     if not phone or not session_id:
@@ -117,7 +159,14 @@ async def ask_stream_route(
 
     logging.info(f"STREAM request: {q!r} (lang: {lang})")
     gen = answer_stream(q, phone, session_id, lang)
-    return StreamingResponse(gen, media_type="text/event-stream")
+    return StreamingResponse(
+        _with_keepalive(gen),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",  # disable nginx buffering for SSE
+        },
+    )
 
 
 @app.get("/api/search")

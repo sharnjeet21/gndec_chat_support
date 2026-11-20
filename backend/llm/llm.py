@@ -29,14 +29,16 @@ _GROQ_MODELS_CACHE_TIMESTAMP: float = 0
 _GROQ_MODELS_CACHE_TTL = float(os.getenv("GROQ_MODELS_CACHE_TTL", "21600"))  # 6 hours in seconds
 
 # Fallback hardcoded Groq model list (used if API fails or cache is stale and refresh fails)
+# Must mirror the models configured in GROQ_MODEL_PRIORITY (.env), in priority order.
 GROQ_MODEL_FALLBACK = [
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
     "qwen/qwen3.8-27b",
 ]
 
 # Provider priority chain: GROQ → OMNIROUTE → NVIDIA → OLLAMA
 # When MODEL_PROVIDER is set to "MULTI" or not set, the chain tries each in order
-# LOCAL-LLM-ONLY MODE (apache-local-llm branch): force Ollama as the sole provider.
-MODEL_PROVIDER = "OLLAMA"  # os.getenv("MODEL_PROVIDER", "OMNIROUTE").upper()
+MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "MULTI").upper()
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_API_BASE = os.getenv("GROQ_API_BASE", "https://api.groq.com/openai/v1")
@@ -55,7 +57,7 @@ if os.path.exists("/.dockerenv"):
 # Provider-specific model lists (can be overridden by env)
 OLLAMA_MODELS = os.getenv("OLLAMA_MODELS", "llama3.1:8b,llama3:8b,phi3:mini").split(",")
 GROQ_MODEL_PRIORITY_ENV = os.getenv("GROQ_MODEL_PRIORITY")  # comma-separated override
-NVIDIA_MODELS = os.getenv("NVIDIA_MODELS", "nvidia/nemotron-3-super-120b-a12b,nemotron-3-8b-instruct,nemotron-3-22b-instruct")
+NVIDIA_MODELS = os.getenv("NVIDIA_MODELS", "nvidia/nemotron-3.5-super-vl-120b-a12b,nvidia/nemotron-3.5-ultra-vl-120b-a12b,nemotron-3.5-8b-instruct")
 OMNIROUTE_MODELS = [
     m.strip()
     for m in os.getenv(
@@ -66,27 +68,26 @@ OMNIROUTE_MODELS = [
 ]
 
 # Initialize provider-specific clients
-# LOCAL-LLM-ONLY MODE (apache-local-llm branch): cloud providers disabled.
 groq_client: Optional[AsyncOpenAI] = None
 nim_client: Optional[AsyncOpenAI] = None
 ollama_client: Optional[AsyncOpenAI] = None
 omniroute_client: Optional[AsyncOpenAI] = None
 
-# if GROQ_API_KEY:
-#     groq_client = AsyncOpenAI(
-#         api_key=GROQ_API_KEY,
-#         base_url=GROQ_API_BASE,
-#         max_retries=0,
-#         timeout=15.0,
-#     )
+if GROQ_API_KEY:
+    groq_client = AsyncOpenAI(
+        api_key=GROQ_API_KEY,
+        base_url=GROQ_API_BASE,
+        max_retries=0,
+        timeout=30.0,  # matches NVIDIA timeout; 15s too aggressive for 20k-char prompts on free tier
+    )
 
-# if NVIDIA_NIM_API_KEY:
-#     nim_client = AsyncOpenAI(
-#         api_key=NVIDIA_NIM_API_KEY,
-#         base_url=NVIDIA_NIM_API_BASE,
-#         max_retries=0,
-#         timeout=30.0,
-#     )
+if NVIDIA_NIM_API_KEY:
+    nim_client = AsyncOpenAI(
+        api_key=NVIDIA_NIM_API_KEY,
+        base_url=NVIDIA_NIM_API_BASE,
+        max_retries=0,
+        timeout=30.0,
+    )
 
 if OLLAMA_BASE_URL:
     ollama_client = AsyncOpenAI(
@@ -121,6 +122,16 @@ _FAILURE_THRESHOLD = 3  # Skip model after 3 consecutive failures
 _request_failure_counts: contextvars.ContextVar[Dict[str, int]] = contextvars.ContextVar(
     "_request_failure_counts", default={}
 )
+
+
+def _cleanup_expired_cooldowns() -> None:
+    """Remove expired entries from _MODEL_COOLDOWNS to prevent unbounded growth."""
+    now = time.time()
+    expired = [model for model, until in _MODEL_COOLDOWNS.items() if until < now]
+    if expired:
+        for model in expired:
+            del _MODEL_COOLDOWNS[model]
+        logger.debug(f"Cleaned up {len(expired)} expired model cooldown(s)")
 
 
 def _mark_model_cooldown(model_name: str) -> None:
@@ -277,19 +288,20 @@ def _get_model_tiers() -> List[Tuple[str, AsyncOpenAI, str]]:
       4. OLLAMA (fallback)
 
     Can be customized via env:
-      PROVIDER_PRIORITY="GROQ,OMNIROUTE,NVIDIA"
+      PROVIDER_PRIORITY="GROQ,OMNIROUTE,NVIDIA,OLLAMA"
       MODEL_PROVIDER (if set to a single provider name, only that provider is used)
     """
-    # LOCAL-LLM-ONLY MODE (apache-local-llm branch): Ollama only, ignore env overrides.
-    providers = ["OLLAMA"]
-    # provider_env = os.getenv("MODEL_PROVIDER", "").upper()
-    # if provider_env and provider_env not in ("MULTI", "TIERED", "AUTO"):
-    #     # Explicit single provider specified by user
-    #     providers = [provider_env]
-    # else:
-    #     # Default priority requested by user
-    #     priority_str = os.getenv("PROVIDER_PRIORITY", "GROQ,OMNIROUTE,NVIDIA,OLLAMA")
-    #     providers = [p.strip().upper() for p in priority_str.split(",") if p.strip()]
+    # Clean up expired cooldowns on each invocation
+    _cleanup_expired_cooldowns()
+
+    provider_env = os.getenv("MODEL_PROVIDER", "").upper()
+    if provider_env and provider_env not in ("MULTI", "TIERED", "AUTO"):
+        # Explicit single provider specified by user
+        providers = [provider_env]
+    else:
+        # Default priority requested by user
+        priority_str = os.getenv("PROVIDER_PRIORITY", "GROQ,OMNIROUTE,NVIDIA,OLLAMA")
+        providers = [p.strip().upper() for p in priority_str.split(",") if p.strip()]
 
     tiers: List[Tuple[str, AsyncOpenAI, str]] = []
 
