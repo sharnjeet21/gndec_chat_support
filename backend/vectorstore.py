@@ -44,6 +44,9 @@ EXTERNAL_PATH = os.path.join(DATA_DIR, "external_facts.json")
 COURSES_PATH = os.path.join(DATA_DIR, "courses_offered.json")
 ADMISSION_PATH = os.path.join(DATA_DIR, "admission_process.json")
 LEARNED_PATH = os.path.join(DATA_DIR, "learned_facts.json")
+NOTICES_PATH = os.path.join(DATA_DIR, "notices.json")
+TNP_PATH = os.path.join(DATA_DIR, "tnp_data.json")
+DATESHEETS_PATH = os.path.join(DATA_DIR, "datesheets.json")
 
 # Structured Faculty Data
 FACULTY_LIST: List[Dict[str, Any]] = []
@@ -92,6 +95,36 @@ if os.path.exists(ADMISSION_PATH):
     except Exception as e:
         logger.warning(f"Could not load admission_process.json: {e}")
 
+# Structured Notices Data
+NOTICES_LIST: List[Dict[str, Any]] = []
+if os.path.exists(NOTICES_PATH):
+    try:
+        with open(NOTICES_PATH, "r", encoding="utf-8") as f:
+            NOTICES_LIST = json.load(f)
+        logger.info(f"Loaded {len(NOTICES_LIST)} notice entries for structured lookup.")
+    except Exception as e:
+        logger.warning(f"Could not load notices.json: {e}")
+
+# Structured TNP Data
+TNP_LIST: List[Dict[str, Any]] = []
+if os.path.exists(TNP_PATH):
+    try:
+        with open(TNP_PATH, "r", encoding="utf-8") as f:
+            TNP_LIST = json.load(f)
+        logger.info(f"Loaded {len(TNP_LIST)} TNP entries for structured lookup.")
+    except Exception as e:
+        logger.warning(f"Could not load tnp_data.json: {e}")
+
+# Structured Datesheets Data
+DATESHEETS_LIST: List[Dict[str, Any]] = []
+if os.path.exists(DATESHEETS_PATH):
+    try:
+        with open(DATESHEETS_PATH, "r", encoding="utf-8") as f:
+            DATESHEETS_LIST = json.load(f)
+        logger.info(f"Loaded {len(DATESHEETS_LIST)} datesheet entries for structured lookup.")
+    except Exception as e:
+        logger.warning(f"Could not load datesheets.json: {e}")
+
 # Embedding Model (CPU)
 MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "intfloat/multilingual-e5-small")
 INDICBERT_MODEL_NAME = os.getenv("INDICBERT_MODEL_NAME", None)
@@ -132,7 +165,8 @@ cross_encoder = CrossEncoder(RERANKER_MODEL_NAME, device="cpu")
 
 # Retrieval tuning (env-tunable for production / calibration sweeps)
 RETRIEVAL_K = int(os.getenv("RETRIEVAL_K", "6"))                 # docs passed to the LLM
-RERANK_MIN_SCORE = float(os.getenv("RERANK_MIN_SCORE", "-11.0")) # cross-encoder score floor
+RERANK_MIN_SCORE = float(os.getenv("RERANK_MIN_SCORE", "-2.0"))  # cross-encoder score floor (ms-marco-MiniLM-L-6-v2: -2.0 is meaningful relevance)
+RERANK_EMPTY_THRESHOLD = float(os.getenv("RERANK_EMPTY_THRESHOLD", "-5.0"))  # if top score < this, return empty to trigger SerpAPI fallback
 
 
 def format_query_embedding_input(query: str) -> str:
@@ -266,7 +300,10 @@ seen_qs = {m.get("question", "").strip().lower() for m in META}
 seen_answers = {m.get("answer", "")[:120].strip().lower() for m in META if m.get("answer")}
 
 # 1. Synchronize any unindexed facts from curated/learned files on startup
-curated_files = [EXTERNAL_PATH, COURSES_PATH, FEE_PATH, ADMISSION_PATH, LEARNED_PATH]
+curated_files = [
+    EXTERNAL_PATH, COURSES_PATH, FEE_PATH, ADMISSION_PATH, LEARNED_PATH,
+    FACULTY_PATH, NOTICES_PATH, TNP_PATH, DATESHEETS_PATH,
+]
 pending_items: List[Dict[str, Any]] = []
 for file_path in curated_files:
     if os.path.exists(file_path):
@@ -1436,9 +1473,14 @@ TPO_PATTERNS = re.compile(r"\b(tpo|training and placement officer|placement offi
 
 
 def find_tnp_matches(query: str) -> List[Document]:
-    """Returns verified training & placement information."""
+    """Returns verified training & placement information from tnp_data.json, falling back to hardcoded summary."""
+    q_lower = query.lower()
+
     # Dedicated TPO query — return specific TPO details first
     if TPO_PATTERNS.search(query):
+        tpo_docs = [it for it in TNP_LIST if "tpo" in it.get("question", "").lower() or "placement officer" in it.get("question", "").lower()]
+        if tpo_docs:
+            return [metadata_to_doc(it) for it in tpo_docs[:2]]
         doc_data = {
             "question": "Who is the Training and Placement Officer (TPO) at GNDEC?",
             "answer": (
@@ -1458,6 +1500,15 @@ def find_tnp_matches(query: str) -> List[Document]:
     if not TNP_PATTERNS.search(query):
         return []
 
+    # Try to return relevant entries from tnp_data.json
+    if TNP_LIST:
+        matched = [it for it in TNP_LIST if any(
+            kw in it.get("question", "").lower() or kw in it.get("answer", "").lower()
+            for kw in ("placement", "tnp", "training", "recruit", "company", "companies", "internship", "career")
+        )]
+        if matched:
+            return [metadata_to_doc(it) for it in matched[:3]]
+
     doc_data = {
         "question": "What placement assistance and pre-placement training does GNDEC provide?",
         "answer": (
@@ -1476,6 +1527,81 @@ def find_tnp_matches(query: str) -> List[Document]:
         "is_aggregate": True,
     }
     return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Notices Matcher
+# ----------------------------------------------------
+NOTICES_PATTERNS = re.compile(
+    r"\b("
+    r"notice|notices|circular|announc|notification|"
+    r"latest notice|recent notice|new notice|college notice|"
+    r"gndec notice|important notice|upcoming notice|"
+    r"what.*notice|any notice|is there.*notice"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_notices_matches(query: str) -> List[Document]:
+    """Returns verified notice/circular information from notices.json."""
+    if not NOTICES_LIST:
+        return []
+
+    if not NOTICES_PATTERNS.search(query):
+        return []
+
+    q_lower = query.lower()
+
+    # Try to match specific notice topics
+    topic_kws = [kw for kw in re.findall(r"[a-zA-Z]{4,}", q_lower) if kw not in ("what", "when", "there", "about", "college", "gndec", "latest", "recent", "important", "notice", "notices", "circular")]
+    if topic_kws:
+        matched = [it for it in NOTICES_LIST if any(
+            kw in it.get("question", "").lower() or kw in it.get("answer", "").lower()
+            for kw in topic_kws
+        )]
+        if matched:
+            return [metadata_to_doc(it) for it in matched[:3]]
+
+    # Default: return most recent notices (last 3 entries)
+    return [metadata_to_doc(it) for it in NOTICES_LIST[-3:]]
+
+
+# ----------------------------------------------------
+# Structured Datesheets Matcher
+# ----------------------------------------------------
+DATESHEETS_PATTERNS = re.compile(
+    r"\b("
+    r"datesheet|datesheets|date\s*sheet|exam\s*datesheet|exam\s*datesheets|"
+    r"timetable|exam\s*timetable|exam\s*schedule|examination\s*schedule|"
+    r"when.*exam|exam.*when|exam.*date|date.*exam|"
+    r"semester\s*exam|end\s*semester|mid\s*semester|"
+    r"when.*is.*exam|exam.*schedule|exam.*timing"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_datesheets_matches(query: str) -> List[Document]:
+    """Returns verified exam datesheet/timetable information from datesheets.json."""
+    if not DATESHEETS_LIST:
+        return []
+
+    if not DATESHEETS_PATTERNS.search(query):
+        return []
+
+    q_lower = query.lower()
+
+    # Try to match specific exam/semester/branch
+    topic_kws = [kw for kw in re.findall(r"[a-zA-Z]{3,}", q_lower) if kw not in ("what", "when", "there", "about", "exam", "exams", "sheet", "sheets", "datesheet", "datesheets", "timetable", "schedule", "semester")]
+    if topic_kws:
+        matched = [it for it in DATESHEETS_LIST if any(
+            kw in it.get("question", "").lower() or kw in it.get("answer", "").lower()
+            for kw in topic_kws
+        )]
+        if matched:
+            return [metadata_to_doc(it) for it in matched[:2]]
+
+    # Default: return all datesheet entries (usually small set)
+    return [metadata_to_doc(it) for it in DATESHEETS_LIST]
 
 
 # ----------------------------------------------------
@@ -1642,7 +1768,7 @@ def reciprocal_rank_fusion(dense_ids: List[int], sparse_ids: List[int], k: int =
     return sorted(rrf_scores.keys(), key=lambda doc_id: rrf_scores[doc_id], reverse=True)
 
 
-def retrieve(query: str, k: int = RETRIEVAL_K, min_score: float = RERANK_MIN_SCORE) -> List[Document]:
+def retrieve(query: str, k: int = RETRIEVAL_K, min_score: float = RERANK_MIN_SCORE, empty_threshold: float = RERANK_EMPTY_THRESHOLD) -> List[Document]:
     """
     Hybrid Retriever:
     1. Structured Entity Lookup (Faculty & Fee Structures)
@@ -1699,6 +1825,21 @@ def retrieve(query: str, k: int = RETRIEVAL_K, min_score: float = RERANK_MIN_SCO
         logger.info(f"[RAG] Returning {len(admission_docs)} verified admission-process documents.")
         return admission_docs
 
+    datesheets_docs = find_datesheets_matches(query)
+    if datesheets_docs:
+        logger.info(f"[RAG] Returning {len(datesheets_docs)} structured datesheet documents.")
+        return datesheets_docs
+
+    notices_docs = find_notices_matches(query)
+    if notices_docs:
+        logger.info(f"[RAG] Returning {len(notices_docs)} structured notice documents.")
+        return notices_docs
+
+    tnp_docs = find_tnp_matches(query)
+    if tnp_docs:
+        logger.info(f"[RAG] Returning {len(tnp_docs)} structured TNP documents.")
+        return tnp_docs
+
     structured_docs = faculty_docs
 
     # 2. Dense FAISS (increase top-N for better recall before fusion)
@@ -1734,6 +1875,27 @@ def retrieve(query: str, k: int = RETRIEVAL_K, min_score: float = RERANK_MIN_SCO
 
     scores = cross_encoder.predict(pairs, show_progress_bar=False)
     scored_candidates = sorted(zip(scores, candidates), key=lambda x: x[0], reverse=True)
+
+    # Log score distribution for calibration
+    if scored_candidates:
+        score_list = [float(s) for s, _ in scored_candidates]
+        top_score = max(score_list)
+        avg_score = sum(score_list) / len(score_list)
+        logger.info(
+            "[RAG] Rerank scores — top: %.3f, avg: %.3f, min: %.3f, max: %.3f, "
+            "candidates: %d, floor: %.1f, empty_threshold: %.1f",
+            score_list[0], avg_score, min(score_list), max(score_list),
+            len(score_list), min_score, empty_threshold,
+        )
+
+        # Adaptive threshold: if the very best candidate is deeply irrelevant,
+        # return empty so downstream logic triggers SerpAPI fallback.
+        if top_score < empty_threshold:
+            logger.info(
+                "[RAG] All candidates scored below empty threshold (%.3f < %.1f) — returning empty for fallback.",
+                top_score, empty_threshold,
+            )
+            return list(structured_docs)
 
     # 6. Filter by confidence threshold
     top_docs: List[Document] = list(structured_docs)

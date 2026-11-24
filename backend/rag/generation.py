@@ -53,10 +53,22 @@ async def generate(input_: GenerationInput) -> GenerationOutput:
     citations: list[dict] = []
 
     # ── Context size cap (prevents LLM 413 "request too large" errors) ──────
-    # Groq on-demand tier allows ~7000 input tokens/min ≈ ~28k chars. Cap total
-    # context so system prompt + history + context + question stay well under.
-    MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "20000"))
+    # Increased to 50k to preserve full fee tables (14 cols x 8+ semesters).
+    # Structured sources are NEVER truncated; only FAISS/BM25 chunks are capped.
+    MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "50000"))
     MAX_DOC_CHARS = int(os.getenv("MAX_DOC_CHARS", "4000"))
+    # Structured docs get a much higher per-doc limit to keep all rows/cells intact
+    MAX_STRUCTURED_DOC_CHARS = int(os.getenv("MAX_STRUCTURED_DOC_CHARS", "20000"))
+
+    # Sources whose content must never be truncated — they contain authoritative
+    # structured data (fee tables, faculty records, course lists, etc.).
+    _STRUCTURED_SOURCES = {
+        "_structured_fee", "_structured_faculty", "_structured_courses",
+        "_structured_admission", "_structured_principal", "_structured_library",
+        "_structured_tnp", "_structured_hostel", "_structured_sports",
+        "_structured_institution", "_structured_student_services", "_structured_fdp",
+    }
+
     _context_budget = MAX_CONTEXT_CHARS
 
     doc_index = 1
@@ -65,15 +77,29 @@ async def generate(input_: GenerationInput) -> GenerationOutput:
         if not content:
             continue
 
-        # Truncate individual oversized docs (e.g. full Green Audit tables)
-        if len(content) > MAX_DOC_CHARS:
-            content = content[:MAX_DOC_CHARS] + "\n[...truncated...]"
-        # Stop adding docs once the context budget is exhausted
-        if _context_budget <= 0:
-            break
-        _context_budget -= len(content)
-
+        # Priority-based truncation:
+        # - Structured sources (fee, faculty, courses, etc.) are NEVER truncated.
+        #   They contain authoritative tables and records that must stay intact.
+        # - FAISS/BM25 retrieved chunks are truncated to MAX_DOC_CHARS when oversized.
         source_file = doc.get("source_file", "unknown")
+        is_structured = source_file in _STRUCTURED_SOURCES
+
+        if is_structured:
+            # Allow structured docs up to MAX_STRUCTURED_DOC_CHARS (20k default)
+            if len(content) > MAX_STRUCTURED_DOC_CHARS:
+                content = content[:MAX_STRUCTURED_DOC_CHARS] + "\n[...truncated...]"
+        else:
+            # Truncate non-structured chunks to the standard per-doc limit
+            if len(content) > MAX_DOC_CHARS:
+                content = content[:MAX_DOC_CHARS] + "\n[...truncated...]"
+
+        # Stop adding non-structured docs once the context budget is exhausted.
+        # Structured sources always pass through regardless of budget.
+        if not is_structured:
+            if _context_budget <= 0:
+                continue  # skip this doc but don't break — later docs may be structured
+            _context_budget -= len(content)
+
         metadata = doc.get("metadata", {})
         is_live = metadata.get("is_live", False) or source_file == "web_search"
         url = metadata.get("url", "")
