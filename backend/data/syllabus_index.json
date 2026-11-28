@@ -238,5 +238,157 @@
     "branch": "ece",
     "year": "all",
     "priority": 85
+  },
+  {
+    "url": "https://cse.gndec.ac.in/?q=node/5",
+    "file_name": "CSE — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "cse",
+    "year": "all",
+    "priority": 95,
+    "note": "CSE dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://cse.gndec.ac.in/sites/default/files/Reschedule%20of%20Internal%20viva%20Training-II%20%28TRCS102%29_0001.pdf",
+    "file_name": "CSE — Reschedule of Internal Viva Training-II",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "cse",
+    "year": "2026",
+    "priority": 90
+  },
+  {
+    "url": "https://ece.gndec.ac.in/?q=node/5",
+    "file_name": "ECE — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "ece",
+    "year": "all",
+    "priority": 95,
+    "note": "ECE dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://ece.gndec.ac.in/sites/default/files/detainee%20tt.pdf",
+    "file_name": "ECE — Detainee Time Table",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "ece",
+    "year": "2026",
+    "priority": 90
+  },
+  {
+    "url": "https://ece.gndec.ac.in/sites/default/files/Schedule%20for%20Training%20Programme%20TR-101.pdf",
+    "file_name": "ECE — Training Programme TR-101 Schedule",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "ece",
+    "year": "2026",
+    "priority": 88
+  },
+  {
+    "url": "https://me.gndec.ac.in/?q=node/5",
+    "file_name": "ME — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "me",
+    "year": "all",
+    "priority": 95,
+    "note": "ME dept timetable page with class schedules, lab schedules and exam timetables"
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/lab%20schedule_261126205730.pdf",
+    "file_name": "ME — Lab Schedule",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "me",
+    "year": "2026",
+    "priority": 90
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/Detained%20time%20table.pdf",
+    "file_name": "ME — Detained Time Table",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "me",
+    "year": "2026",
+    "priority": 88
+  },
+  {
+    "url": "https://ce.gndec.ac.in/?q=node/5",
+    "file_name": "CE — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "ce",
+    "year": "all",
+    "priority": 95,
+    "note": "CE dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://it.gndec.ac.in/?q=node/5",
+    "file_name": "IT — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "it",
+    "year": "all",
+    "priority": 95,
+    "note": "IT dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://it.gndec.ac.in/sites/default/files/TR-104%20EXTRERNAL%20JAN%202027%20%282%29.pdf",
+    "file_name": "IT — TR-104 External Schedule Jan 2027",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "it",
+    "year": "2027",
+    "priority": 90
+  },
+  {
+    "url": "https://it.gndec.ac.in/sites/default/files/Internal%20TR-103%20Dec%202026%20-%20Schedule.pdf",
+    "file_name": "IT — Internal TR-103 Dec 2026 Schedule",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "it",
+    "year": "2026",
+    "priority": 89
+  },
+  {
+    "url": "https://it.gndec.ac.in/sites/default/files/DATESHEET%20MSE1%20%282%29.pdf",
+    "file_name": "IT — MSE1 Date Sheet",
+    "file_type": "PDF",
+    "category": "timetable",
+    "branch": "it",
+    "year": "2026",
+    "priority": 88
+  },
+  {
+    "url": "https://ee.gndec.ac.in/?q=node/5",
+    "file_name": "EE — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "ee",
+    "year": "all",
+    "priority": 95,
+    "note": "EE dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://mba.gndec.ac.in/?q=node/5",
+    "file_name": "MBA — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "mba",
+    "year": "all",
+    "priority": 95,
+    "note": "MBA dept timetable page with class schedules and exam timetables"
+  },
+  {
+    "url": "https://mca.gndec.ac.in/?q=node/5",
+    "file_name": "MCA/BCA — Timetable page",
+    "file_type": "Web page",
+    "category": "timetable",
+    "branch": "mca",
+    "year": "all",
+    "priority": 95,
+    "note": "MCA/BCA dept timetable page with class schedules and exam timetables"
   }
 ]
