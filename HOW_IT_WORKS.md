@@ -266,7 +266,7 @@ OMNIROUTE_MODELS=antigravity/gemini-3.8-flash-tiered
 
 NVIDIA_NIM_API_KEY=nvapi-...
 NVIDIA_NIM_API_BASE=https://integrate.api.nvidia.com/v1
-NVIDIA_MODELS=nvidia/nemotron-3-super-120b-a12b
+NVIDIA_MODELS=nvidia/nemotron-3.5-super-vl-120b-a12b
 
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODELS=llama3.1:8b,phi3:mini
@@ -640,7 +640,7 @@ OMNIROUTE_MODELS=antigravity/gemini-3.8-flash-tiered,antigravity/gemini-3.7-flas
 # ── NVIDIA NIM (Tier 3) ───────────────────────
 NVIDIA_NIM_API_KEY=nvapi-...
 NVIDIA_NIM_API_BASE=https://integrate.api.nvidia.com/v1
-NVIDIA_MODELS=nvidia/nemotron-3-super-120b-a12b,nemotron-3-8b-instruct
+NVIDIA_MODELS=nvidia/nemotron-3.5-super-vl-120b-a12b,nvidia/nemotron-3.5-ultra-vl-120b-a12b,nemotron-3.5-8b-instruct
 
 # ── OLLAMA (Tier 4 — local fallback) ─────────
 OLLAMA_BASE_URL=http://localhost:11434

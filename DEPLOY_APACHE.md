@@ -1,9 +1,10 @@
-# GNDEC RAG Chatbot — Apache deployment (local LLM only)
+# GNDEC RAG Chatbot — Apache deployment (GROQ/NVIDIA cloud + OLLAMA fallback)
 # Branch: apache-local-llm
 #
 # This branch runs the FastAPI backend behind Apache httpd (mod_wsgi),
-# using ONLY the local Ollama LLM. All cloud providers (NVIDIA, Groq,
-# OmniRoute) and cloud web search (SerpAPI, Tavily) are commented out.
+# with the cloud LLM chain (GROQ → NVIDIA → OLLAMA) and local Ollama as
+# the fallback. Cloud web search (SerpAPI, Tavily) is commented out in the
+# code but can be restored via .env.
 #
 # ─────────────────────────────────────────────────────────────
 # 1. Prerequisites
@@ -21,14 +22,20 @@
 #   .venv/bin/pip install -r requirements.txt
 #
 # ─────────────────────────────────────────────────────────────
-# 3. .env (local-only)
+# 3. .env (GROQ + NVIDIA + OLLAMA)
 # ─────────────────────────────────────────────────────────────
-#   MODEL_PROVIDER=OLLAMA
-#   PROVIDER_PRIORITY=OLLAMA
+#   MODEL_PROVIDER=MULTI
+#   PROVIDER_PRIORITY=GROQ,NVIDIA,OLLAMA
+#   GROQ_API_KEY=<your-groq-key>          # Get from https://console.groq.com
+#   NVIDIA_NIM_API_KEY=<your-nvidia-key>  # Get from https://build.nvidia.com
 #   OLLAMA_BASE_URL=http://localhost:11434
 #   OLLAMA_MODELS=llama3.2:3b
 #   REDIS_URL=redis://localhost:6379/0
 #   API_KEY=<your key>            # X-API-KEY header for /api/*
+#
+#   # For LOCAL-ONLY mode (no cloud keys needed), use:
+#   # MODEL_PROVIDER=OLLAMA
+#   # PROVIDER_PRIORITY=OLLAMA
 #
 # ─────────────────────────────────────────────────────────────
 # 4. Apache vhost (add to /private/etc/apache2/extra/httpd-gndec.conf,
