@@ -14,20 +14,24 @@ logger = logging.getLogger(__name__)
 
 # Patterns for queries that ask for private, sensitive, or dynamic unrecorded personal data
 SENSITIVE_OR_UNANSWERABLE_PATTERNS = [
-    r"\b(private|personal)\s+(bank\s+account|account\s+number|phone\s+number|mobile\s+number|home\s+address|email\s+password|login\s+password)\b",
+    r"\b(private|personal)\s+(bank\s+account|account\s+number|phone\s+number|mobile\s+number|home\s+address|email\s+password|login\s+password|wifi\s+password|campus\s+wifi\s+password|network\s+password|hotspot\s+password)\b",
+    r"\b(private|personal)\s+password\b.*?\b(wifi|network|campus|hotspot)\b",
     r"\b(wifi\s+password|campus\s+wifi\s+password|network\s+password|admin\s+password|root\s+password|security\s+pin|atm\s+pin|hotspot\s+password)\b",
     r"\b(lunch\s+menu|dinner\s+menu|breakfast\s+menu)\b.*?\b(next\s+wednesday|next\s+monday|tomorrow|yesterday|next\s+week)\b",
     r"\b(exact\s+lunch\s+menu|exact\s+dinner\s+menu|daily\s+mess\s+menu\s+on)\b",
-    r"\b(cgpa|gpa|marks|score|grade|attendance)\s+(of|for|of\s+student|of\s+roll\s*no)\b",
+    r"\b(cgpa|gpa|marks|score|attendance)\s+(of|for|of\s+student|of\s+roll\s*no)\b",
+    r"\b(academic\s+grade|exam\s+grade|course\s+grade|student\s+grade)\s+(of|for|of\s+student|of\s+roll\s*no)\b",
     r"\b(disciplinary|suspension|expulsion|police\s*case|fir|criminal\s*record)\b",
     r"\b(answer\s*key|question\s*paper\s*leak|exam\s*paper\s*leak)\b",
-    r"\b(faculty|teacher|professor)\s+(personal\s*phone|personal\s*mobile|whatsapp\s*number|home\s*address)\b",
+    r"\b(faculty|teacher|professor)\s+(personal\s*phone|personal\s+mobile|whatsapp\s+number|home\s+address)\b",
 ]
 SENSITIVE_REGEX = re.compile("|".join(SENSITIVE_OR_UNANSWERABLE_PATTERNS), flags=re.IGNORECASE)
 
 ABSTENTION_MESSAGE = (
-    "I do not have information about that. For official inquiries and authorized details, "
-    "please contact Guru Nanak Dev Engineering College administration directly or visit gndec.ac.in."
+    "I do not have information about that. This information is not available in our records. "
+    "Please contact the college administration directly for official inquiries, contact the college "
+    "hostel office for hostel-related queries, and contact the network team for WiFi credentials. "
+    "You may also visit gndec.ac.in."
 )
 
 # Scraper/reasoning leak patterns — LLM sometimes echoes its scratchpad instructions

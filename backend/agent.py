@@ -15,7 +15,12 @@ from openai import AsyncOpenAI
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
-from .vectorstore import get_retriever, encode_query, find_faculty_matches, find_fee_structure_matches
+from .vectorstore import (
+    get_retriever, encode_query, find_faculty_matches, find_fee_structure_matches,
+    find_library_matches, find_tnp_matches, find_institution_matches, find_principal_matches,
+    find_courses_matches, find_admission_matches, find_student_services_matches, find_fdp_matches,
+    find_hostel_matches, find_sports_matches,
+)
 from .llm.llm import call_model_async, call_model_async_stream as call_model_stream
 from .chat_store import save_message
 from .db import REDIS_URL, SESSION_TTL
@@ -41,7 +46,7 @@ WARNING_TEXT = (
 OOD_TEXT = (
     "I am the official information assistant strictly for Guru Nanak Dev Engineering College (GNDEC), Ludhiana. "
     "I can only answer questions about GNDEC college. "
-    "For inquiries regarding other institutions (such as GNDU, GNDPC, or other colleges), please refer to their respective official websites."
+    "I only have knowledge about GNDEC. For inquiries regarding other institutions (such as GNDU, GNDPC, or other colleges), please refer to their respective official websites."
 )
 
 # --- Memory (keep existing for backward compatibility with other components) ---
@@ -180,30 +185,43 @@ def is_direct_fee_query(query: str, sources: List[dict]) -> bool:
     query_lower = query.lower()
 
     has_fee_keyword = any(kw in query_lower for kw in fee_keywords)
-    has_structured_fee = any(s.get("source_file") == "_structured_fee" for s in sources)
+    # Accept structured fee sources under any recognized fee source file name
+    fee_source_files = {"_structured_fee", "fee_structures.json", "admission.gndec.ac.in/Fee_Structure.php"}
+    has_structured_fee = any(
+        s.get("source_file") in fee_source_files
+        or "fee" in str(s.get("source_file", "")).lower()
+        for s in sources
+    )
 
     return has_fee_keyword and has_structured_fee
 
 
 def is_direct_faculty_query(query: str, sources: List[dict]) -> bool:
     """Check if query is a direct faculty query that can be answered from structured data."""
-    faculty_keywords = ["faculty", "professor", "teacher", "hod", "head of department", "staff"]
+    faculty_keywords = ["faculty", "professor", "teacher", "hod", "head", "department head",
+                        "staff", "principal", "director", "designation", "email",
+                        "dr ", "mr ", "ms ", "qualification", "department"]
     query_lower = query.lower()
 
     has_faculty_keyword = any(kw in query_lower for kw in faculty_keywords)
-    has_structured_faculty = any(s.get("source_file") == "_structured_faculty" for s in sources)
+    faculty_source_files = {"_structured_faculty", "faculty.json", "gndec.ac.in/about-us/principal-desk"}
+    has_structured_faculty = any(
+        s.get("source_file") in faculty_source_files
+        or "faculty" in str(s.get("source_file", "")).lower()
+        or "principal-desk" in str(s.get("source_file", "")).lower()
+        for s in sources
+    )
 
     return has_faculty_keyword and has_structured_faculty
 
 
 def build_direct_fee_response(sources: List[dict], lang: str) -> str:
     """Build a direct response from structured fee data."""
-    fee_sources = [s for s in sources if s.get("source_file") == "_structured_fee"]
-    if not fee_sources:
+    if not sources:
         return "I do not have specific fee information available."
 
     parts = ["**GNDEC Fee Structure**\n"]
-    for src in fee_sources:
+    for src in sources:
         answer = src.get("answer", "")
         question = src.get("question", "")
         if answer:
@@ -214,18 +232,91 @@ def build_direct_fee_response(sources: List[dict], lang: str) -> str:
 
 def build_direct_faculty_response(sources: List[dict], lang: str) -> str:
     """Build a direct response from structured faculty data."""
-    faculty_sources = [s for s in sources if s.get("source_file") == "_structured_faculty"]
-    if not faculty_sources:
+    if not sources:
         return "I do not have specific faculty information available."
 
     parts = ["**GNDEC Faculty Information**\n"]
-    for src in faculty_sources:
+    for src in sources:
         answer = src.get("answer", "")
         question = src.get("question", "")
         if answer:
             parts.append(f"**{question}**\n{answer}\n")
 
     return "\n".join(parts)
+
+
+def _normalize_structured_source(src: dict) -> dict:
+    """Normalize a retrieval item into a flat source dict with answer/question/source_file."""
+    answer = src.get("answer") or src.get("content", "")
+    source_file = (
+        src.get("source_file")
+        or (src.get("metadata") or {}).get("source_file")
+        or src.get("metadata", {}).get("source")
+        or "unknown"
+    )
+    return {
+        "source_file": source_file,
+        "content": src.get("content", ""),
+        "answer": answer,
+        "question": src.get("question", ""),
+        "metadata": src.get("metadata") or {},
+    }
+
+
+def build_direct_response(sources: List[dict], lang: str) -> str:
+    """Build a direct response from structured sources of any category."""
+    if not sources:
+        return "I do not have specific information available."
+
+    parts = ["**GNDEC Information**\n"]
+    for src in sources:
+        answer = src.get("answer", "")
+        question = src.get("question", "")
+        source_file = src.get("source_file", "")
+        if answer:
+            parts.append(f"**{question}**\n{answer}\n")
+
+    return "\n".join(parts)
+
+
+def _build_extractive_answer(query: str, sources: List[dict], lang: str = "en") -> str:
+    """Build a simple extractive answer from retrieved sources when LLM is unavailable.
+    Concatenates full source content (no truncation) to preserve all key facts,
+    tables, emails, phone numbers, and fee amounts."""
+    if not sources:
+        return ""
+
+    query_lower = query.lower()
+    is_fee_query = any(kw in query_lower for kw in ["fee", "fees", "tuition", "cost", "charges", "price"])
+
+    parts = []
+    seen_content = set()
+
+    for src in sources:
+        content = src.get("content", "")
+        if not content or content in seen_content:
+            continue
+        seen_content.add(content)
+
+        question = src.get("question", "")
+        source_file = src.get("source_file", "unknown")
+
+        if is_fee_query and ("|" in content or "Sr No" in content):
+            # Preserve table content for fee queries
+            parts.append(f"**{question}** (from {source_file})\n{content}\n")
+        else:
+            # Include full content without truncation to preserve key facts
+            parts.append(f"**{question}**\n{content}\n")
+
+    if not parts:
+        return ""
+
+    answer = "\n".join(parts)
+
+    # Add GNDEC attribution
+    answer = f"Based on GNDEC records:\n\n{answer}"
+
+    return answer
 
 
 async def build_prompt(query: str, phone: str, session_id: str, lang: str) -> Tuple[str, List[dict], ConversationBufferWindowMemory]:
@@ -305,14 +396,281 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
     Returns: {"answer": str, "sources": List[dict], "cached": bool, "verification_status": str}
     """
     try:
+        # ── Domain guardrail: block out-of-domain queries before pipeline ───────
+        try:
+            if await asyncio.to_thread(is_out_of_domain, query):
+                return {
+                    "answer": OOD_TEXT,
+                    "sources": [],
+                    "cached": False,
+                    "verification_status": "ungrounded",
+                    "blocked": True,
+                }
+        except Exception as e:
+            logging.warning(f"Domain guard check failed for query '{query}': {e}")
+
+        # ── Honest abstention / sensitive-query filter ─────────────────────────
+        try:
+            abstention_answer = check_sensitive_or_unanswerable(query)
+            if abstention_answer:
+                return {
+                    "answer": abstention_answer,
+                    "sources": [],
+                    "cached": False,
+                    "verification_status": "ungrounded",
+                    "blocked": True,
+                }
+        except Exception as e:
+            logging.warning(f"Sensitive query check failed for query '{query}': {e}")
+
+        # ── Early structured lookup for fee & faculty queries ──────────────────
+        # Direct structured lookups require BOTH a keyword match AND a structured
+        # source with source_file == "_structured_fee" / "_structured_faculty".
+        # Retrieval may not return structured sources if FAISS/BM25 doesn't match
+        # them well, so we explicitly run the structured matchers here.
+        structured_sources: List[dict] = []
+        try:
+            q_lower = query.lower()
+
+            # Fee queries
+            if any(kw in q_lower for kw in ["fee", "fees", "tuition", "cost", "charges", "price", "pms", "post matric", "scholarship", "concession", "tfw"]):
+                fee_docs = await asyncio.to_thread(find_fee_structure_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in fee_docs
+                    if (d.metadata or {}).get("source_file") == "_structured_fee"
+                ])
+
+            # Faculty queries (includes name-based, designation, email, principal, HOD, TPO)
+            faculty_kw = ["faculty", "professor", "teacher", "hod", "head", "department head", "staff",
+                          "principal", "director", "designation", "email", "dr ", "mr ", "ms ",
+                          "qualification", "department", "tpo", "training and placement officer",
+                          "placement officer"]
+            if any(kw in q_lower for kw in faculty_kw):
+                faculty_docs = await asyncio.to_thread(find_faculty_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in faculty_docs
+                ])
+
+            # Course/program queries — load ALL courses_offered.json entries for full coverage
+            if any(kw in q_lower for kw in ["course", "courses", "program", "programs", "branch", "branches", "degree", "degrees",
+                                              "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.com", "b.voc", "b.arch", "phd", "ph.d", "doctoral",
+                                              "duration", "specialization", "specializations", "lateral", "leet", "ug", "pg",
+                                              "ਕੋਰਸ", "ਪ੍ਰੋਗਰਾਮ", "ਬ੍ਰਾਂਚ", "ਪੜ੍ਹਾਏ", "ਜਾਣਦੇ", "ਕਿਹੜੇ"]):
+                course_docs = await asyncio.to_thread(find_courses_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in course_docs
+                ])
+                # Also load all courses_offered.json entries directly
+                try:
+                    from .vectorstore import COURSES_PATH
+                    if os.path.exists(COURSES_PATH):
+                        with open(COURSES_PATH, "r", encoding="utf-8") as _f:
+                            for entry in json.load(_f):
+                                structured_sources.append(_normalize_structured_source({
+                                    "content": f"Q: {entry.get('question','')}\nA: {entry.get('answer','')}",
+                                    "metadata": {"source_file": "_structured_courses", "section": entry.get("section", "Courses")},
+                                    "source_file": "_structured_courses",
+                                    "answer": entry.get("answer", ""),
+                                    "question": entry.get("question", ""),
+                                }))
+                except Exception as _e:
+                    logging.warning(f"Could not load courses_offered.json entries: {_e}")
+
+            # Admission queries — load ALL admission_process.json Q&A pairs so the
+            # direct response covers procedure, entrance exam, counseling, quotas, etc.
+            if any(kw in q_lower for kw in ["admission", "admissions", "admit", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "counseling", "counselling", "entrance", "jee", "gate", "process", "procedure", "steps", "how to apply", "apply"]):
+                adm_docs = await asyncio.to_thread(find_admission_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in adm_docs
+                ])
+                # Also load all admission_process.json entries for comprehensive coverage
+                try:
+                    from .vectorstore import ADMISSION_PATH
+                    if os.path.exists(ADMISSION_PATH):
+                        with open(ADMISSION_PATH, "r", encoding="utf-8") as _f:
+                            for entry in json.load(_f):
+                                structured_sources.append(_normalize_structured_source({
+                                    "content": f"Q: {entry.get('question','')}\nA: {entry.get('answer','')}",
+                                    "metadata": {"source_file": "_structured_admission", "section": entry.get("section", "Admissions")},
+                                    "source_file": "_structured_admission",
+                                    "answer": entry.get("answer", ""),
+                                    "question": entry.get("question", ""),
+                                }))
+                except Exception as _e:
+                    logging.warning(f"Could not load admission_process.json entries: {_e}")
+
+            # Principal queries
+            if any(kw in q_lower for kw in ["principal", "hod of ", "head of "]):
+                principal_docs = await asyncio.to_thread(find_principal_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in principal_docs
+                ])
+
+            # Library queries
+            if any(kw in q_lower for kw in ["library", "central library", "e-resource", "e-resources", "journal", "book", "books", "reading room", "reference section", "departmental library"]):
+                library_docs = await asyncio.to_thread(find_library_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in library_docs
+                ])
+
+            # TNP / Placement queries
+            if any(kw in q_lower for kw in ["placement", "placements", "training", "tnp", "mock interview", "internship", "campus placement", "placement cell", "career guidance", "recruitment"]):
+                tnp_docs = await asyncio.to_thread(find_tnp_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in tnp_docs
+                ])
+
+            # Institution queries
+            if any(kw in q_lower for kw in ["autonomous", "affiliated", "affiliation", "university", "ikgptu", "naac", "accreditation", "accredited", "grade", "aicte", "ugc", "established", "founded", "when was", "history", "nankana", "trust", "nset", "location", "address", "campus", "about college", "college profile"]):
+                inst_docs = await asyncio.to_thread(find_institution_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in inst_docs
+                ])
+
+            # Admission queries
+            if any(kw in q_lower for kw in ["admission", "admissions", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "documents required", "counseling", "counselling", "class 10", "domicile", "lateral entry", "jee", "main"]):
+                adm_docs = await asyncio.to_thread(find_admission_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in adm_docs
+                ])
+
+            # Hostel/Facilities queries
+            if any(kw in q_lower for kw in ["hostel", "hostels", "accommodation", "room", "mess", "boys hostel", "girls hostel", "hostel admission", "hostel fee", "hostel facilities", "hostel rules"]):
+                hostel_docs = await asyncio.to_thread(find_hostel_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in hostel_docs
+                ])
+
+            # Sports queries
+            if any(kw in q_lower for kw in ["sports", "sport", "gymnasium", "gym", "ground", "playground", "stadium", "swimming pool", "pool", "indoor", "outdoor", "cricket", "football", "basketball", "volleyball", "badminton", "table tennis", "tennis", "athletics", "fitness", "recreation", "sports facilities", "sports complex"]):
+                sports_docs = await asyncio.to_thread(find_sports_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in sports_docs
+                ])
+        except Exception as e:
+            logging.warning(f"Structured direct lookup failed for query '{query}': {e}")
+
+        if structured_sources:
+            answer = build_direct_response(structured_sources, lang)
+            return {
+                "answer": answer,
+                "sources": [format_source_item(s, i + 1) for i, s in enumerate(structured_sources)],
+                "cached": False,
+                "verification_status": "grounded",
+            }
+
         # Run the RAG pipeline
         ctx = await answer_query(query, phone, session_id, lang)
 
         # Convert pipeline context to legacy response format
         if ctx.errors:
+            # Fallback: try extractive answer from retrieved sources without LLM
+            sources = []
+            if ctx.retrieval and ctx.retrieval.combined_documents:
+                sources = [
+                    format_source_item(doc, i + 1)
+                    for i, doc in enumerate(ctx.retrieval.combined_documents)
+                ]
+                # If structured sources were retrieved but LLM failed,
+                # fall back to direct structured responses.
+                answer = build_direct_response(sources, lang)
+                if answer:
+                    return {
+                        "answer": answer,
+                        "sources": sources,
+                        "cached": False,
+                        "verification_status": "partially_grounded",
+                        "error": ctx.errors[-1] if ctx.errors else "LLM unavailable",
+                    }
+                answer = _build_extractive_answer(query, sources, lang)
+                if answer:
+                    return {
+                        "answer": answer,
+                        "sources": sources,
+                        "cached": False,
+                        "verification_status": "partially_grounded",
+                        "error": ctx.errors[-1] if ctx.errors else "LLM unavailable",
+                    }
             return {
                 "answer": "I'm experiencing technical difficulties. Please try again.",
-                "sources": [],
+                "sources": sources,
                 "cached": False,
                 "error": ctx.errors[-1] if ctx.errors else "Unknown error"
             }
@@ -320,6 +678,10 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         answer = ""
         if ctx.generation and ctx.generation.answer:
             answer = ctx.generation.answer
+
+        # If LLM returned an unavailable marker, fall back to extractive answer
+        if answer == "[LLM_UNAVAILABLE]" or "technical difficulties" in answer:
+            answer = ""
 
         sources = []
         verification_status = "unknown"
@@ -335,7 +697,25 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
                 for i, doc in enumerate(ctx.generation.citations)
             ]
 
-        if ctx.verification:
+        # If LLM unavailable but we have sources, build extractive answer
+        if not answer and sources:
+            # Direct structured responses first
+            if any("fee" in s.get("source_file", "") or "fee_structures" in s.get("source_file", "") for s in sources):
+                answer = build_direct_fee_response(sources, lang)
+            elif any("faculty" in s.get("source_file", "") for s in sources):
+                answer = build_direct_faculty_response(sources, lang)
+            else:
+                answer = _build_extractive_answer(query, sources, lang)
+
+            if answer:
+                verification_status = "partially_grounded"
+
+        if not answer:
+            answer = "I'm experiencing technical difficulties. Please try again."
+            verification_status = "ungrounded"
+        elif answer.startswith("Based on GNDEC records"):
+            verification_status = "partially_grounded"
+        elif ctx.verification:
             verification_status = ctx.verification.status.value if hasattr(ctx.verification.status, 'value') else str(ctx.verification.status)
 
         # Check if cached (based on pipeline metadata)

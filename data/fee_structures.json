@@ -54,5 +54,11 @@
     "section": "Admissions & Fees",
     "source_file": "admission.gndec.ac.in/Fee_Structure.php",
     "doc_url": "https://admission.gndec.ac.in/Fee_Structure.php"
+  },
+  {
+    "question": "Does GNDEC offer a Post Matric Scholarship (PMS) fee concession? Who is eligible?",
+    "answer": "Yes, Guru Nanak Dev Engineering College (GNDEC), Ludhiana offers a **Post Matric Scholarship (PMS) fee concession** for eligible students. PMS is a **fee concession** provided to **SC/ST** category students (and other eligible reserved categories) as per Punjab Government norms.\n\n### PMS Fee Concession Details:\n- **Eligibility**: SC/ST students with a valid caste certificate are eligible for the PMS fee concession.\n- The fee structure tables include separate **PMS (Total)**, **PMS (Hostel Boys)**, and **PMS (Hostel Girls)** columns showing the reduced fee amounts applicable under PMS.\n- For B.Tech Semester 1: PMS (Total) = ₹21,119 (vs Gen Total ₹68,429), PMS (Hostel Boys) = ₹41,419, PMS (Hostel Girls) = ₹39,019.\n\n### How to Apply:\nSubmit your SC/ST caste certificate and PMS application form at the college accounts/admission section during counseling. The concession is applied directly to your fee challan.",
+    "section": "Fee Structure - PMS Scholarship",
+    "source_file": "fee_structures.json"
   }
 ]

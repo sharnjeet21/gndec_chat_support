@@ -76,8 +76,12 @@ GNDEC_REGEX = re.compile(r"\b(gndec|gne|guru nanak dev engineering college|guru 
 
 OOD_PATTERNS = [
     r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl score|cricket score|olympics|fifa world cup)\b",
-    r"\b(write|create|implement|debug|code|generate|give me|show me)\b.*?\b(program|script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
-    r"\b(solve the equation|math problem|differentiate|integrate|calculate derivative|theory of relativity|albert einstein|quantum mechanics|quantum entanglement|quantum computing|speed of light|black hole|photosynthesis|mitochondria|gravitation|thermodynamics|nuclear fission|periodic table)\b",
+    # Coding intent only when the target is clearly a programming artifact, not a college program
+    r"\b(write|create|implement|debug|generate)\b.*?\b(script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
+    r"\b(give me|show me)\b.*?\b(script|code|algorithm|function|class|method|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
+    r"\b(solve (this|the|an|a)?\s*equation|math problem|differentiate|integrate|calculate derivative|theory of relativity|albert einstein|quantum mechanics|quantum entanglement|quantum computing|speed of light|black hole|photosynthesis|mitochondria|gravitation|thermodynamics|nuclear fission|periodic table)\b",
+    r"\b\d+[xX]\s*[\^\*]\s*\d+\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",   # polynomial equation like 4x^2 + 12x + 9 = 0
+    r"\b(x\s*[\^\*]\s*2|x\s*\*\s*x|x\s*2)\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",  # x^2 equation
     r"\b(movie review|recipe for|lyrics of|translate to french|translate to spanish|who won the match|write an essay|tell me a joke|tell me a story)\b"
 ]
 OOD_REGEX = re.compile("|".join(OOD_PATTERNS), flags=re.IGNORECASE)

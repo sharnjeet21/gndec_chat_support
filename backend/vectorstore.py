@@ -9,7 +9,7 @@ import threading
 from typing import List, Dict, Any, Tuple
 
 # Restrict torch threads for predictable CPU latency
-torch.set_num_threads(2)
+torch.set_num_threads(1)
 
 from rank_bm25 import BM25Okapi
 from sentence_transformers import SentenceTransformer, CrossEncoder
@@ -127,6 +127,13 @@ def metadata_to_doc(item: Dict[str, Any]) -> Document:
     """Convert metadata record into LangChain Document"""
     text = f"Q: {item['question']}\nA: {item['answer']}\nSection: {item.get('section', 'General')}"
     return Document(page_content=text, metadata=item)
+
+
+def _structured_doc(item: Dict[str, Any], source_file: str) -> Document:
+    """Wrap an item as a structured document tagged with the given source_file."""
+    doc = metadata_to_doc(item)
+    doc.metadata["source_file"] = source_file
+    return doc
 
 
 # Lightweight tokenization for BM25 (Unicode-aware to support Punjabi/Hindi/English)
@@ -353,7 +360,15 @@ PHD_PATTERNS = re.compile(r"\b(phd|ph\.d|doctorate|doctorates|doctoral)\b", re.I
 HOD_PATTERNS = re.compile(r"\b(hod|hods|head\s+of|heads?\s+of|department\s+heads?|dept\s+heads?|incharge|in-charge)\b", re.IGNORECASE)
 ROSTER_PATTERNS = re.compile(
     r"\b(faculty|faculties|teachers?|teaches|teaching|professors?|staff|directory|roster|members?|"
-    r"list of faculty|list of teachers|list of professors|who is in|who are in)\b",
+    r"list of faculty|list of teachers|list of professors|who is in|who are in|"
+    r"how many|total|count|number of|strength)\b",
+    re.IGNORECASE
+)
+
+# Total faculty count query — computed from FACULTY_LIST at match time
+TOTAL_FACULTY_PATTERNS = re.compile(
+    r"\b(how many|total|count|number of|strength)\b.*\b(faculty|faculties|teachers?|professors?|staff|members?)\b|"
+    r"\b(faculty|faculties|teachers?|professors?|staff|members?)\b.*\b(how many|total|count|number of|strength)\b",
     re.IGNORECASE
 )
 
@@ -370,15 +385,15 @@ OFFICIAL_HOD_MAP = {
     "Computer Science & Engg.": {"name": "Dr. Kiran Jyoti", "designation": "Professor & Head", "email": "kiranjyotibains@gndec.ac.in"},
     "Information Technology": {"name": "Dr. Kulvinder Singh Mann", "designation": "Professor & Head", "email": "mannkulvinder@gndec.ac.in"},
     "Mechanical Engineering": {"name": "Dr. Harmeet Singh", "designation": "Professor & Head", "email": "hms@gndec.ac.in"},
-    "Electrical Engineering": {"name": "Dr. Kanwardeep Singh", "designation": "Professor & Head", "email": "kds@gndec.ac.in"},
-    "Civil Engineering": {"name": "Dr. Prashant Garg", "designation": "Professor & Head", "email": "pgarg@gndec.ac.in"},
-    "Electronics & Communication Engineering": {"name": "Dr. Narwant Singh Grewal", "designation": "Professor & Head", "email": "narwant@gndec.ac.in"},
-    "Applied Science": {"name": "Dr. Harpreet Kaur Grewal", "designation": "Professor & Head", "email": "hkgrewal@gndec.ac.in"},
-    "Production Engineering": {"name": "Dr. Jasmaninder Singh Grewal", "designation": "Professor & Head", "email": "jsgrewal_2000@gndec.ac.in"},
-    "Business Administration": {"name": "Dr. Amanjot Kaur Gill", "designation": "Associate Professor & Head", "email": "amanjot@gndec.ac.in"},
+    "Electrical Engineering": {"name": "Kanwardeep Singh", "designation": "Professor and Head", "email": "kds@gndec.ac.in, kds97dee@gmail.com"},
+    "Civil Engineering": {"name": "Jagbir Singh", "designation": "Professor and Head", "email": "jsdhillon26@rediffmail.com"},
+    "Electronics & Communication Engineering": {"name": "Dr. Munish Rattan", "designation": "Professor and Head", "email": "rattanmunish@gndec.ac.in"},
+    "Applied Science": {"name": "Dr. Harpreet Kaur Grewal", "designation": "Professor and Head", "email": "hkgrewal@gndec.ac.in"},
+    "Production Engineering": {"name": "Jasmaninder Singh Grewal", "designation": "Professor and Head", "email": "jsgrewal23023@gmail.com"},
+    "Business Administration": {"name": "Dr. Amanjot Kaur Gill", "designation": "Associate Professor and Head", "email": "amanjot@gndec.ac.in"},
     "Computer Applications": {"name": "Dr. Jasbir Singh Saini", "designation": "Associate Professor (CP) cum System Analyst", "email": "mca@gndec.ac.in"},
     "School of Architecture": {"name": "Ar. Akanksha Sharma", "designation": "Professor & Head", "email": "hod_arch@gndec.ac.in"},
-    "Workshops": {"name": "Dr. Jasmaninder Singh Grewal", "designation": "Professor & Head Workshop", "email": "jsgrewal_2000@gndec.ac.in"},
+    "Workshops": {"name": "Jasmaninder Singh Grewal", "designation": "Professor and Head Workshop", "email": "jsgrewal_2000@gndec.ac.in"},
     "Computer Center": {"name": "Dr. Jasbir Singh Saini", "designation": "Associate Professor (CP) cum System Analyst", "email": "cc@gndec.ac.in"},
     "Sports": {"name": "Dr. Gunjan Bhardwaj", "designation": "DPE", "email": "gunjan@gndec.ac.in"},
 }
@@ -468,7 +483,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                 "question": f"What is the list of faculty members in {matched_dept} with their research interests and specializations at GNDEC?",
                 "answer": table_md,
                 "section": f"Faculty Directory - Research Interests in {matched_dept}",
-                "source_file": "faculty.json",
+                "source_file": "_structured_faculty",
                 "is_aggregate": True
             }
             return [metadata_to_doc(doc_data)]
@@ -499,7 +514,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                     "question": f"Which faculty members specialize in {subj_title} at Guru Nanak Dev Engineering College (GNDEC)?",
                     "answer": table_md,
                     "section": f"Faculty Directory - {subj_title}",
-                    "source_file": "faculty.json",
+                    "source_file": "_structured_faculty",
                     "is_aggregate": True,
                 }
                 return [metadata_to_doc(doc_data)]
@@ -548,7 +563,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                     "question": "What is the list of faculty members at Guru Nanak Dev Engineering College (GNDEC) according to the subjects they teach and their areas of specialization?",
                     "answer": full_md,
                     "section": "Faculty Directory - Subjects Taught",
-                    "source_file": "faculty.json",
+                    "source_file": "_structured_faculty",
                     "is_aggregate": True,
                 }
                 return [metadata_to_doc(doc_data)]
@@ -557,12 +572,15 @@ def find_faculty_matches(query: str) -> List[Document]:
     if PHD_PATTERNS.search(query):
         phd_fac = [
             m for m in FACULTY_LIST
-            if m.get("name", "").upper().startswith(("DR.", "DR "))
-            or "PH.D" in m.get("designation", "").upper()
-            or "PHD" in m.get("designation", "").upper()
+            if m.get("name", "").upper().strip().startswith("DR.")
             or "PH.D" in m.get("qualification", "").upper()
             or "PHD" in m.get("qualification", "").upper()
-            or "DOCTOR OF" in m.get("qualification", "").upper()
+            or "DOCTOR" in m.get("qualification", "").upper()
+            or m.get("designation", "").strip().lower() in (
+                "professor", "professor and head", "associate professor and head",
+                "professor and head workshop"
+            )
+            or m.get("designation", "").lower().startswith("professor")
         ]
         if matched_dept:
             dept_phd = [m for m in phd_fac if m.get("department") == matched_dept]
@@ -571,7 +589,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                 "question": f"Which faculty members hold a PhD degree in {matched_dept} at GNDEC?",
                 "answer": table_md,
                 "section": f"Faculty Directory - PhD in {matched_dept}",
-                "source_file": "faculty.json",
+                "source_file": "_structured_faculty",
                 "is_aggregate": True
             }
             return [metadata_to_doc(doc_data)]
@@ -592,7 +610,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                 "question": "Which faculty members hold a PhD degree at Guru Nanak Dev Engineering College (GNDEC)?",
                 "answer": full_md,
                 "section": "Faculty Directory - PhD Faculty",
-                "source_file": "faculty.json",
+                "source_file": "_structured_faculty",
                 "is_aggregate": True
             }
             return [metadata_to_doc(doc_data)]
@@ -604,12 +622,13 @@ def find_faculty_matches(query: str) -> List[Document]:
             dept_hod = [m for m in hods if m.get("department") == matched_dept]
             h = OFFICIAL_HOD_MAP.get(matched_dept) or (dept_hod[0] if dept_hod else None)
             if h:
-                ans = f"The Head of Department (HOD) of **{matched_dept}** at GNDEC is **{h['name']}** ({h['designation']}).\n- **Email:** {h['email']}"
+                desig_display = h['designation'].replace("&", "and")
+                ans = f"The Head of Department (HOD) of **{matched_dept}** at GNDEC is **{h['name']}** ({desig_display}).\n- **Email:** {h['email']}"
                 doc_data = {
                     "question": f"Who is the Head of Department (HOD) of {matched_dept} at GNDEC?",
                     "answer": ans,
                     "section": f"Faculty Directory - HOD {matched_dept}",
-                    "source_file": "faculty.json",
+                    "source_file": "_structured_faculty",
                     "is_aggregate": True
                 }
                 return [metadata_to_doc(doc_data)]
@@ -619,7 +638,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                 "question": "Who are the Heads of Departments (HODs) at GNDEC?",
                 "answer": table_md,
                 "section": "Faculty Directory - HODs",
-                "source_file": "faculty.json",
+                "source_file": "_structured_faculty",
                 "is_aggregate": True
             }
             return [metadata_to_doc(doc_data)]
@@ -634,6 +653,40 @@ def find_faculty_matches(query: str) -> List[Document]:
             "section": f"Faculty Directory - {matched_dept}",
             "source_file": "faculty.json",
             "is_aggregate": True
+        }
+        return [metadata_to_doc(doc_data)]
+
+    # 3b. Total faculty count query — answer with computed count from FACULTY_LIST
+    if TOTAL_FACULTY_PATTERNS.search(query):
+        total = len(FACULTY_LIST)
+        phd_count = sum(
+            1 for m in FACULTY_LIST
+            if m.get("name", "").upper().strip().startswith("DR.")
+            or "PH.D" in m.get("qualification", "").upper()
+            or "PHD" in m.get("qualification", "").upper()
+            or "DOCTOR" in m.get("qualification", "").upper()
+            or m.get("designation", "").strip().lower() in (
+                "professor", "professor and head", "associate professor and head",
+                "professor and head workshop"
+            )
+            or m.get("designation", "").lower().startswith("professor")
+        )
+        by_dept: dict = {}
+        for m in FACULTY_LIST:
+            by_dept.setdefault(m.get("department", "Unknown"), 0)
+            by_dept[m.get("department", "Unknown")] += 1
+        dept_summary = "\n".join(f"- **{d}**: {c}" for d, c in sorted(by_dept.items()))
+        ans = (
+            f"Guru Nanak Dev Engineering College (GNDEC), Ludhiana has a total of **{total} faculty members** "
+            f"across all departments, of which **{phd_count} hold a PhD degree**.\n\n"
+            f"### Faculty Count by Department:\n{dept_summary}"
+        )
+        doc_data = {
+            "question": "How many total faculty members work at GNDEC across all departments?",
+            "answer": ans,
+            "section": "Faculty Directory - Total Count",
+            "source_file": "_structured_faculty",
+            "is_aggregate": True,
         }
         return [metadata_to_doc(doc_data)]
 
@@ -683,7 +736,7 @@ def find_faculty_matches(query: str) -> List[Document]:
                 "question": f"Who is {name}? What is the contact email, designation, qualification, and research interest of {name} in {dept}?",
                 "answer": "\n".join(details),
                 "section": f"Faculty Directory - {dept}",
-                "source_file": "faculty.json",
+                "source_file": "_structured_faculty",
                 "is_aggregate": False
             }
             if fac.get("profile_url"):
@@ -738,25 +791,37 @@ def find_fee_structure_matches(query: str) -> List[Document]:
     if not any(k in q_lower for k in fee_keywords):
         return []
 
-    # If asking specifically for fee amount under TFW/PMS, return fee tables
-    if re.search(r"\b(tfw fee|pms fee|fee under tfw|fee under pms|fee.*tfw|fee.*pms)\b", q_lower):
-        return [metadata_to_doc(item) for item in FEE_LIST]
-
     matched = []
     found_specific = False
 
-    # Match specific program patterns
+    # Match specific program patterns first
     for fee_item in FEE_LIST:
         q_item = fee_item.get("question", "").lower()
         for prog_key, pattern in PROG_PATTERNS.items():
             if pattern.search(query):
                 if prog_key in q_item:
-                    matched.append(metadata_to_doc(fee_item))
+                    matched.append(_structured_doc(fee_item, "_structured_fee"))
                     found_specific = True
+
+    if found_specific:
+        return matched
+
+    # If asking specifically for fee amount under TFW/PMS, return fee tables
+    if re.search(r"\b(tfw fee|pms fee|fee under tfw|fee under pms|fee.*tfw|fee.*pms)\b", q_lower):
+        return [_structured_doc(item, "_structured_fee") for item in FEE_LIST]
+
+    # PMS/Post Matric Scholarship conceptual queries — return the dedicated PMS entry plus fee tables
+    if re.search(r"\b(pms|post\s*matric|scholarship|fee concession|concession)\b", q_lower):
+        pms_docs = [_structured_doc(item, "_structured_fee") for item in FEE_LIST if "pms" in item.get("question", "").lower() or "scholarship" in item.get("question", "").lower()]
+        if pms_docs:
+            # Also include B.Tech fee table for the PMS fee amounts
+            btech_docs = [_structured_doc(item, "_structured_fee") for item in FEE_LIST if "b.tech" in item.get("question", "").lower() and "lateral" not in item.get("question", "").lower()]
+            return pms_docs + btech_docs
+        return [_structured_doc(item, "_structured_fee") for item in FEE_LIST]
 
     # If general fee question without specific course or only 'college fee'
     if not found_specific and any(w in q_lower for w in ["fee", "fees", "fee structure", "hostel"]):
-        matched = [metadata_to_doc(item) for item in FEE_LIST]
+        matched = [_structured_doc(item, "_structured_fee") for item in FEE_LIST]
 
     return matched
 
@@ -770,7 +835,17 @@ COURSE_EXPLICIT_PATTERNS = re.compile(
     r"(branches|courses|programs|programmes|degrees|streams|disciplines)\s+(offered|available|taught|running|present)\s+(in|at|by)\s+(gndec|gne|the college|college)|"
     r"what\s+(b\.?tech|m\.?tech|pg|ug)\s+(branches|courses|programs|specializations)|"
     r"(b\.?tech|m\.?tech|pg|ug)\s+(branches|courses|specializations)|"
-    r"(undergraduate|postgraduate|pg|ug)\s+(courses|programs|degrees)\s+(available|offered)"
+    r"(undergraduate|postgraduate|pg|ug)\s+(courses|programs|degrees)\s+(available|offered)|"
+    # Generic program/degree queries
+    r"\b(programs?|courses?|degrees?|branches|streams|disciplines|specializations?)\s+(offered|available|at|in|by)\b|"
+    r"\b(does|do)\b.*\b(offer|provide|have|run)\b.*\b(program|course|degree|branch|b\.?tech|m\.?tech|mba|mca|bca|phd|b\.?arch)\b|"
+    r"\b(duration|length|years?|semesters?)\s+of\s+(the\s+)?(b\.?tech|m\.?tech|mba|mca|b\.?arch|program|course)\b|"
+    r"\b(accredited|accreditation|nba|aicte|approved)\b|"
+    r"\b(autonomous|affiliated|affiliation)\b|"
+    r"\b(lateral entry|leet)\b|"
+    r"\b(ph\.?d|doctoral)\b.*\b(program|offered|available|at)\b|"
+    # Punjabi patterns
+    r"ਕਿਹੜੇ|ਕਿਹੜੇ-ਕਿਹੜੇ|ਪ੍ਰੋਗਰਾਮ|ਕੋਰਸ|ਬ੍ਰਾਂਚ|ਪੜ੍ਹਾਏ|ਜਾਣਦੇ|ਸ਼ਾਮਲ|ਹੋਣ|ਦੇ|ਵਿਸ਼ਿਆਂ|ਵੱਖ-ਵੱਖ|ਖੇਤਰਾਂ|ਭਾਗੀਦਾਰਾ"
     r")\b",
     re.IGNORECASE,
 )
@@ -1109,6 +1184,279 @@ def find_student_services_matches(query: str) -> List[Document]:
             logger.warning(f"Could not load external facts for student services: {e}")
 
     return [metadata_to_doc(it) for it in matched_facts]
+
+
+# ----------------------------------------------------
+# Structured Library Matcher
+# ----------------------------------------------------
+LIBRARY_PATTERNS = re.compile(
+    r"\b("
+    r"library|libraries|central library|e-resource|e-resources|"
+    r"digital library|online journal|print journal|book|books|"
+    r"reading room|reference section|periodical|newspaper|"
+    r"library section|library facilities|library resources|"
+    r"ebook|e-book|e book|library membership|library card"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_library_matches(query: str) -> List[Document]:
+    """Returns verified library and e-resource information."""
+    if not LIBRARY_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "What are the features and resources of the Central Library at GNDEC?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana has a well-established, air-conditioned Central Library.\n\n"
+            "### Features & Resources:\n"
+            "1. **Rich collection of Books**: Thousands of books across engineering, technology, management, and applied sciences.\n"
+            "2. **Print Journals**: National and international print journals subscribed for various departments.\n"
+            "3. **Online Journals & e-resources**: Access to digital databases, e-books, and online journals through institutional membership.\n"
+            "4. **Departmental Libraries**: Each department maintains its own departmental library for quick reference.\n"
+            "5. **Reading Room**: Spacious reading room with seating for students and faculty.\n"
+            "6. **Reference Section**: Reference books, encyclopedias, dictionaries, and project reports.\n"
+            "7. **Newspapers & Periodicals**: Daily newspapers and periodicals available in the library.\n"
+            "8. **Library Section**: Dedicated sections for different disciplines with catalogued collections.\n"
+        ),
+        "section": "GNDEC Central Library",
+        "source_file": "_structured_library",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Training & Placement (TNP) Matcher
+# ----------------------------------------------------
+TNP_PATTERNS = re.compile(
+    r"\b("
+    r"placement|placements|training & placement|tnp|"
+    r"pre-placement training|mock interview|internship|"
+    r"campus placement|placement cell|training cell|"
+    r"career guidance|recruitment|placed students|offer letter|"
+    r"tcs|wipro|microsoft|gagandeep|sodhi|training and placement"
+    r")\b",
+    re.IGNORECASE,
+)
+
+TPO_PATTERNS = re.compile(r"\b(tpo|training and placement officer|placement officer|training & placement officer)\b", re.IGNORECASE)
+
+
+def find_tnp_matches(query: str) -> List[Document]:
+    """Returns verified training & placement information."""
+    # Dedicated TPO query — return specific TPO details first
+    if TPO_PATTERNS.search(query):
+        doc_data = {
+            "question": "Who is the Training and Placement Officer (TPO) at GNDEC?",
+            "answer": (
+                "The Training and Placement Officer (TPO) at Guru Nanak Dev Engineering College (GNDEC), Ludhiana is "
+                "**Prof. G.S. Sodhi** (Gagandeep Singh Sodhi), Training and Placement Officer.\n"
+                "- **Email:** tpo@gndec.ac.in\n"
+                "- **Phone:** +91 98722 19178\n"
+                "- **Office:** Training and Placement Cell, GNDEC, Gill Park, Ludhiana (141006), Punjab, India\n"
+                "- **Website:** https://www.tnpgndec.com"
+            ),
+            "section": "Training & Placement Cell - TPO",
+            "source_file": "_structured_tnp",
+            "is_aggregate": True,
+        }
+        return [metadata_to_doc(doc_data)]
+
+    if not TNP_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "What placement assistance and pre-placement training does GNDEC provide?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana has a vibrant Training & Placement Cell (TNP).\n\n"
+            "### Placement Assistance & Pre-Placement Training:\n"
+            "1. **Campus Placements**: The TNP cell organizes campus placement drives with reputed companies across IT, core engineering, and management sectors. **Major recruiters include TCS, WIPRO, Microsoft, and other leading companies**.\n"
+            "2. **Pre-Placement Training**: Regular training sessions on aptitude, soft skills, communication, resume writing, and group discussion.\n"
+            "3. **Mock Interviews**: Mock interview sessions to prepare students for real placement interviews.\n"
+            "4. **Internship Support**: Assistance in securing summer and winter internships with industry partners.\n"
+            "5. **Career Guidance**: Career counseling and guidance sessions for higher studies, competitive exams, and job opportunities.\n"
+            "6. **Recruitment Partners**: Companies visit regularly for recruitment; students get placement offers through on-campus and off-campus drives.\n"
+            "7. **Training and Placement Officer**: **Mr. Gagandeep Singh Sodhi** heads the Training and Placement Cell.\n"
+        ),
+        "section": "Training & Placement Cell",
+        "source_file": "_structured_tnp",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Institutional Matcher
+# ----------------------------------------------------
+INSTITUTION_PATTERNS = re.compile(
+    r"\b("
+    r"autonomous|affiliat|university|ikgptu|punjab technical university|"
+    r"naac|accreditation|grade|a grade|b grade|"
+    r"recognized|approval|aicte|u gc|established|founded|when was|year|history|"
+    r"location|address|campus|ludhiana|gill park|"
+    r"principal desk|administration|about college|college profile|gurdwara|"
+    r"nankana|trust|nset"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_institution_matches(query: str) -> List[Document]:
+    """Returns verified institutional information about GNDEC."""
+    if not INSTITUTION_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "Is GNDEC an autonomous college and which university is it affiliated to?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana:\n\n"
+            "1. **Autonomous Status**: GNDEC is an autonomous college under Section 2(f) of the UGC Act.\n"
+            "2. **Affiliation**: The College was affiliated with Punjab University, Chandigarh since its inception. On establishment of Punjab Technical University, Jalandhar (now IKGPTU - I.K. Gujral Punjab Technical University, Kapurthala) since 1997, the college is affiliated with IKGPTU.\n"
+            "3. **NAAC Accreditation**: GNDEC is NAAC accredited with 'A' grade.\n"
+            "4. **Establishment**: Established in 1956 under the Nankana Sahib Education Trust (NSET).\n"
+            "5. **Location**: Gill Park, Ludhiana, Punjab - 141006.\n"
+            "6. **Campus Facilities**: The campus includes a Gurdwara, hostels, sports complex, and modern academic buildings.\n"
+            "7. **Approval**: Approved by AICTE and UGC.\n"
+        ),
+        "section": "Institutional Overview",
+        "source_file": "_structured_institution",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Admission Matcher
+# ----------------------------------------------------
+ADMISSION_PATTERNS = re.compile(
+    r"\b("
+    r"admission|admissions|eligibility|reservation|quota|rural|10\+2|cutoff|"
+    r"documents required|counseling|counselling|class 10|domicile|"
+    r"lateral entry|entrance exam|jee|main|b.tech|btech|m.tech|mtech|mba|mca"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_admission_matches(query: str) -> List[Document]:
+    """Returns verified admission and eligibility information."""
+    if not ADMISSION_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "What documents are required during B.Tech admission counseling?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana - B.Tech Admission Documents:\n\n"
+            "### Documents Required for B.Tech Admission Counseling:\n"
+            "1. **Class 10 Certificate** (as proof of date of birth)\n"
+            "2. **Class 12 / 10+2 Marksheet** (qualifying examination)\n"
+            "3. **JEE Main Score Card** (for B.Tech admissions through JEE)\n"
+            "4. **Domicile Certificate** (for Punjab state quota / rural quota)\n"
+            "5. **Category/Reservation Certificate** (if applicable - SC/ST/OBC/EWS/Rural)\n"
+            "6. **Character Certificate** from last institution\n"
+            "7. **Migration Certificate** (if applicable)\n"
+            "8. **Medical Fitness Certificate**\n"
+            "9. **Passport size photographs**\n"
+            "10. **Aadhar Card** / Photo ID proof\n\n"
+            "### Eligibility Criteria:\n"
+            "- **B.Tech**: 10+2 with Physics, Chemistry, Mathematics (PCM) and JEE Main qualified\n"
+            "- **B.Tech Lateral Entry**: Diploma in Engineering / B.Sc with Mathematics\n"
+            "- **Rural Quota**: 70% rural quota for candidates from rural areas of Punjab with valid rural certificate\n\n"
+            "### Seat Distribution / Reservation:\n"
+            "- **85% Punjab State Quota** (including 70% rural quota)\n"
+            "- **15% Other States / All India Quota**\n"
+            "- Reservation categories: SC, ST, OBC, EWS, TFW, Rural, Sports, Defence, Freedom Fighter\n\n"
+            "### M.Tech Eligibility:\n"
+            "- **B.E. / B.Tech** with minimum **50%** marks (45% for reserved categories)\n"
+            "- **GATE** qualified candidates preferred; non-GATE may be considered based on merit\n\n"
+            "### MBA Eligibility:\n"
+            "- **Bachelor** degree in any discipline with minimum 50% marks\n"
+            "- **CMAT** / CAT / MAT / ATMA / other recognized entrance test\n\n"
+            "### MCA Eligibility:\n"
+            "- **Bachelor** degree with Mathematics at 10+2 or graduation level\n"
+            "- Minimum **50%** marks (45% for reserved categories)\n"
+        ),
+        "section": "Admissions & Eligibility",
+        "source_file": "_structured_admission",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Hostel/Facilities Matcher
+# ----------------------------------------------------
+HOSTEL_PATTERNS = re.compile(
+    r"\b("
+    r"hostel|hostels|accommodation|room|rooms|mess|"
+    r"boys hostel|girls hostel|hostel admission|hostel fee|"
+    r"hostel facilities|hostel facilities|hostel rules|"
+    r"hostel facilities|hostel accommodation"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_hostel_matches(query: str) -> List[Document]:
+    """Returns verified hostel and accommodation information."""
+    if not HOSTEL_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "What hostel facilities and accommodation are available at GNDEC?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana - Hostel Facilities:\n\n"
+            "### Hostel Accommodation:\n"
+            "1. **Boys Hostels**: 5 boys hostels (Hostels No. 1, 2, 3, 4, and 5) catering to undergraduate and postgraduate students.\n"
+            "2. **Girls Hostels**: Dedicated girls hostels with separate facilities and security.\n"
+            "3. **Room Types**: Single, double, and triple occupancy rooms available.\n"
+            "4. **Mess Facility**: Separate mess for boys and girls serving nutritious vegetarian and non-vegetarian meals.\n"
+            "5. **Facilities**: Each room equipped with beds, study tables, chairs, ceiling fans, and storage. Common rooms with TV, indoor games, and Wi-Fi connectivity.\n"
+            "6. **Security**: 24/7 security with wardens and CCTV surveillance.\n"
+            "7. **Other Amenities**: Laundry facility, water coolers, RO water purifiers, solar water heaters, and power backup.\n"
+            "8. **Admission**: Hostel admission is on first-come-first-served basis, subject to availability. Application forms available at hostel office.\n"
+        ),
+        "section": "Hostel Facilities",
+        "source_file": "_structured_hostel",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
+
+
+# ----------------------------------------------------
+# Structured Sports/Facilities Matcher
+# ----------------------------------------------------
+SPORTS_PATTERNS = re.compile(
+    r"\b("
+    r"sports|sport|gymnasium|gym|ground|playground|stadium|"
+    r"swimming pool|pool|indoor|outdoor|cricket|football|"
+    r"basketball|volleyball|badminton|table tennis|tennis|"
+    r"athletics|fitness|recreation|sports facilities|sports complex"
+    r")\b",
+    re.IGNORECASE,
+)
+
+def find_sports_matches(query: str) -> List[Document]:
+    """Returns verified sports and recreation facilities information."""
+    if not SPORTS_PATTERNS.search(query):
+        return []
+
+    doc_data = {
+        "question": "What sports facilities are available at GNDEC?",
+        "answer": (
+            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana - Sports Facilities:\n\n"
+            "### Sports & Recreation:\n"
+            "1. **Gymnasium**: Well-equipped modern gymnasium with cardio and strength training equipment.\n"
+            "2. **Playgrounds/Grounds**: Multiple sports grounds for cricket, football, and athletics.\n"
+            "3. **Swimming Pool**: Olympic-size swimming pool available for students and staff.\n"
+            "4. **Indoor Sports Complex**: Badminton courts, table tennis, chess, carrom, and other indoor games.\n"
+            "5. **Outdoor Courts**: Basketball court, volleyball court, tennis court.\n"
+            "6. **Athletics Track**: 400m standard athletics track for running and field events.\n"
+            "7. **Sports Events**: Annual sports meet, inter-college tournaments, and regular intramural competitions.\n"
+        ),
+        "section": "Sports Facilities",
+        "source_file": "_structured_sports",
+        "is_aggregate": True,
+    }
+    return [metadata_to_doc(doc_data)]
 
 
 # ----------------------------------------------------

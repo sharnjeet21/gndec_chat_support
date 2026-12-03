@@ -30,9 +30,6 @@ _GROQ_MODELS_CACHE_TTL = float(os.getenv("GROQ_MODELS_CACHE_TTL", "21600"))  # 6
 # Fallback hardcoded Groq model list (used if API fails or cache is stale and refresh fails)
 GROQ_MODEL_FALLBACK = [
     "qwen/qwen3.8-27b",
-    "llama-3.3-70b-versatile",
-    "mixtral-8x7b-32768",
-    "gemma-7b-it",
 ]
 
 # Provider priority chain: GROQ → OMNIROUTE → NVIDIA → OLLAMA
@@ -346,9 +343,10 @@ async def call_model_async(
             continue
         tried_models.add(tier_key)
 
-        # Skip if model is on cooldown
+        # Skip if model is on cooldown — but record it so "Last error" isn't None
         if _is_model_on_cooldown(model_name):
             logger.debug(f"Skipping {model_name} (on cooldown)")
+            last_error = RuntimeError(f"Model {model_name} on cooldown")
             continue
 
         try:
@@ -395,7 +393,7 @@ async def call_model_async(
 
     # If we get here, all tiers failed
     logger.error(f"All model attempts exhausted. Last error: {last_error}")
-    raise last_error
+    return "[LLM_UNAVAILABLE]"
 
 
 # ASYNC Stream with Automatic Model Failover
@@ -420,9 +418,10 @@ async def call_model_async_stream(
     )
 
     for provider_name, client, model_name in tier_list:
-        # Skip if model is on cooldown
+        # Skip if model is on cooldown — but record it so "Last error" isn't None
         if _is_model_on_cooldown(model_name):
             logger.debug(f"Skipping {model_name} (on cooldown)")
+            last_error = RuntimeError(f"Model {model_name} on cooldown")
             continue
 
         try:

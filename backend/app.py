@@ -7,6 +7,15 @@ Provides REST endpoints for the GNDEC RAG chatbot.
 
 import logging
 import os
+
+# Must be set BEFORE any torch/faiss import so libomp initializes once,
+# preventing multiple libomp.dylib copies from conflicting and causing SIGSEGV
+# in faiss_index.search() (__kmp_suspend_64 → __kmp_join_barrier crash).
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+
 from fastapi import FastAPI, Query, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
