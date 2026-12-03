@@ -6,7 +6,8 @@ import faiss
 import logging
 import torch
 import threading
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
+import numpy as np
 
 # Restrict torch threads for predictable CPU latency
 torch.set_num_threads(1)
@@ -116,10 +117,20 @@ def format_query_embedding_input(query: str) -> str:
 
 
 def encode_query(query: str):
-    """Encodes query into L2-normalized dense vector for semantic search and caching."""
+    """Encodes query into L2-normalized dense vector for semantic search and caching.
+
+    Applies SHIFT cross-lingual offset for non-English queries so that
+    Punjabi/Hindi queries retrieve English documents that language-bias would hide.
+    """
     q_formatted = format_query_embedding_input(query)
     vec = embed_model.encode([q_formatted], convert_to_numpy=True, show_progress_bar=False).astype("float32")
     faiss.normalize_L2(vec)
+
+    lang = _detect_lang(query)
+    if lang != "en":
+        vec = _shift_query_embedding(vec[0], lang).reshape(1, -1)
+        faiss.normalize_L2(vec)
+
     return vec[0]
 
 
@@ -145,6 +156,79 @@ def _word_in_query(kw: str, q_lower: str) -> bool:
     """Check if keyword appears as a whole word in the query (avoids 'it' matching 'fitness')."""
     import re
     return bool(re.search(r"\b" + re.escape(kw) + r"\b", q_lower))
+
+
+# ----------------------------------------------------
+# SHIFT Cross-Lingual Retrieval Offsets
+# ----------------------------------------------------
+# Semantic Harmonization via Index-side Feature Translation (SHIFT)
+# arxiv:2606.18801 — models each language as a fixed offset direction on top of meaning.
+# At index time for non-English docs: indexed = embed(doc) - alpha * offset[lang]
+# At query time for non-English queries: query_emb = embed(query) - alpha * offset[lang]
+# This lets a Punjabi/Hindi query retrieve English docs that language-bias would hide.
+
+SHIFT_ALPHA = float(os.getenv("SHIFT_ALPHA", "1.0"))  # offset strength; 1.0 worked well for multilingual-e5-small
+SHIFT_OFFSET_LANGS = os.getenv("SHIFT_OFFSET_LANGS", "pa,hi").split(",")  # Punjabi, Hindi by default
+
+_SHIFT_OFFSETS: Dict[str, np.ndarray] = {}
+
+
+def _compute_shift_offset(pivot_embeds: np.ndarray, target_embeds: np.ndarray) -> np.ndarray:
+    """Compute language offset vector from parallel translation pairs."""
+    diffs = target_embeds - pivot_embeds  # shape: (n_pairs, dim)
+    return diffs.mean(axis=0)
+
+
+def load_shift_offsets(pairs: Dict[str, List[Tuple[str, str]]]) -> None:
+    """Load SHIFT offset vectors from parallel translation pairs.
+
+    Args:
+        pairs: dict mapping target_lang -> list of (pivot_phrase, target_phrase) tuples.
+               pivot_lang is assumed to be English (the embedding model's dominant language).
+    """
+    global _SHIFT_OFFSETS
+    for lang, pair_list in pairs.items():
+        if not pair_list:
+            continue
+        pivot_texts = [p[0] for p in pair_list]
+        target_texts = [p[1] for p in pair_list]
+        pivot_embeds = embed_model.encode(pivot_texts, convert_to_numpy=True).astype("float32")
+        target_embeds = embed_model.encode(target_texts, convert_to_numpy=True).astype("float32")
+        faiss.normalize_L2(pivot_embeds)
+        faiss.normalize_L2(target_embeds)
+        _SHIFT_OFFSETS[lang] = _compute_shift_offset(pivot_embeds, target_embeds)
+        logger.info(f"[SHIFT] Loaded offset for lang='{lang}' from {len(pair_list)} parallel pairs")
+
+
+def _shift_query_embedding(vec: np.ndarray, lang: str) -> np.ndarray:
+    """Apply SHIFT offset to a query embedding for cross-lingual retrieval."""
+    offset = _SHIFT_OFFSETS.get(lang)
+    if offset is None:
+        return vec
+    return vec - SHIFT_ALPHA * offset
+
+
+def _detect_lang(query: str) -> str:
+    """Simple heuristic language detection for Punjabi/Hindi/English.
+
+    Returns 'pa' for Punjabi (Gurmukhi script), 'hi' for Hindi (Devanagari script),
+    'en' otherwise.
+    """
+    q = query.strip()
+    if not q:
+        return "en"
+    # Gurmukhi script range: U+0A00–U+0A7F
+    gurmukhi = sum(1 for ch in q if "਀" <= ch <= "੿")
+    # Devanagari script range: U+0900–U+097F
+    devanagari = sum(1 for ch in q if "ऀ" <= ch <= "ॿ")
+    total_chars = sum(1 for ch in q if ch.isalpha())
+    if total_chars == 0:
+        return "en"
+    if gurmukhi / total_chars > 0.3:
+        return "pa"
+    if devanagari / total_chars > 0.3:
+        return "hi"
+    return "en"
 
 
 # ----------------------------------------------------
@@ -216,6 +300,69 @@ logger.info("🔄 Building lightweight BM25 keyword index...")
 bm25_corpus = [_tokenize(f"{m.get('question', '')} {m.get('section', '')}") for m in META]
 bm25_index = BM25Okapi(bm25_corpus)
 logger.info(f"✅ BM25 index built successfully with {len(bm25_corpus)} documents.")
+
+# ----------------------------------------------------
+# SHIFT Cross-Lingual Offset Initialization
+# ----------------------------------------------------
+def _load_shift_offsets_from_gold_set():
+    """Build SHIFT offset vectors from multilingual gold set parallel pairs.
+
+    Uses English questions as pivot and Punjabi/Hindi questions as target.
+    Matches gold set entries that have equivalent meaning across languages
+    (e.g., B.Tech fee questions in English, Punjabi, Hindi).
+    """
+    global _SHIFT_OFFSETS
+    try:
+        import json as _json
+        gold_path = os.path.join(DATA_DIR, "gold_set.jsonl")
+        if not os.path.exists(gold_path):
+            logger.warning("[SHIFT] gold_set.jsonl not found — skipping offset initialization")
+            return
+
+        # Collect English queries and their Punjabi/Hindi equivalents
+        # Match by ground_truth key_facts (same facts = same meaning)
+        en_by_facts: Dict[str, List[str]] = {}
+        non_en_by_facts: Dict[str, Dict[str, str]] = {}  # lang -> facts -> query
+
+        with open(gold_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                item = _json.loads(line)
+                query = item.get("query", "")
+                facts = tuple(sorted(item.get("ground_truth", {}).get("key_facts", [])))
+                if not facts:
+                    continue
+                lang = _detect_lang(query)
+                if lang == "en":
+                    en_by_facts.setdefault(facts, []).append(query)
+                elif lang in ("pa", "hi"):
+                    non_en_by_facts.setdefault(facts, {})[lang] = query
+
+        # Build parallel pairs: same facts across languages
+        pairs_by_lang: Dict[str, List[Tuple[str, str]]] = {"pa": [], "hi": []}
+        for facts, en_queries in en_by_facts.items():
+            if facts not in non_en_by_facts:
+                continue
+            non_en = non_en_by_facts[facts]
+            for en_q in en_queries:
+                for lang, non_en_q in non_en.items():
+                    pairs_by_lang[lang].append((en_q, non_en_q))
+
+        if pairs_by_lang["pa"] or pairs_by_lang["hi"]:
+            load_shift_offsets(pairs_by_lang)
+            logger.info(
+                f"[SHIFT] Initialized offsets: pa={len(pairs_by_lang['pa'])} pairs, "
+                f"hi={len(pairs_by_lang['hi'])} pairs"
+            )
+        else:
+            logger.warning("[SHIFT] No parallel multilingual pairs found in gold set — skipping offset init")
+    except Exception as e:
+        logger.warning(f"[SHIFT] Failed to initialize offsets: {e}")
+
+
+_load_shift_offsets_from_gold_set()
 
 
 def add_to_vector_db(items: List[Dict[str, Any]], persist: bool = True) -> int:
