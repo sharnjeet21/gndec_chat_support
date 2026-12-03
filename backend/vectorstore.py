@@ -141,6 +141,12 @@ def _tokenize(text: str) -> List[str]:
     return re.findall(r"\w+", text.lower())
 
 
+def _word_in_query(kw: str, q_lower: str) -> bool:
+    """Check if keyword appears as a whole word in the query (avoids 'it' matching 'fitness')."""
+    import re
+    return bool(re.search(r"\b" + re.escape(kw) + r"\b", q_lower))
+
+
 # ----------------------------------------------------
 # Thread-safe Dynamic Index Synchronization & Ingestion
 # ----------------------------------------------------
@@ -1164,6 +1170,18 @@ def find_student_services_matches(query: str) -> List[Document]:
         return []
 
     q_lower = query.lower()
+    # Relevance gate: query must actually be about student services
+    services_kws = {"bus pass", "buss pass", "bus form", "railway concession", "railway form",
+                    "hostel", "bonafide", "character certificate", "migration", "duplicate id",
+                    "identity card", "no dues", "certificate", "download", "proforma"}
+    if not any(kw in q_lower for kw in services_kws):
+        return []
+
+    # Exclude queries about a specific department's services
+    dept_kws = {"cse", "computer science", "mechanical", "civil", "electrical", "ece", "electronics", "it", "information technology", "production", "architecture", "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.voc", "b.arch", "b.com", "department"}
+    if any(_word_in_query(kw, q_lower) for kw in dept_kws):
+        return []
+
     matched_facts = []
 
     if os.path.exists(EXTERNAL_PATH):
@@ -1306,6 +1324,14 @@ def find_institution_matches(query: str) -> List[Document]:
     if not INSTITUTION_PATTERNS.search(query):
         return []
 
+    q_lower = query.lower()
+    # Relevance gate: query must be primarily about GNDEC institution, not another topic
+    topic_kws = {"autonomous", "affiliated", "affiliation", "university", "ikgptu", "naac", "accreditation",
+                 "established", "founded", "history", "nankana", "trust", "nset", "principal", "director",
+                 "location", "address", "campus", "gurdwara", "about college", "college profile"}
+    if not any(kw in q_lower for kw in topic_kws):
+        return []
+
     doc_data = {
         "question": "Is GNDEC an autonomous college and which university is it affiliated to?",
         "answer": (
@@ -1320,63 +1346,6 @@ def find_institution_matches(query: str) -> List[Document]:
         ),
         "section": "Institutional Overview",
         "source_file": "_structured_institution",
-        "is_aggregate": True,
-    }
-    return [metadata_to_doc(doc_data)]
-
-
-# ----------------------------------------------------
-# Structured Admission Matcher
-# ----------------------------------------------------
-ADMISSION_PATTERNS = re.compile(
-    r"\b("
-    r"admission|admissions|eligibility|reservation|quota|rural|10\+2|cutoff|"
-    r"documents required|counseling|counselling|class 10|domicile|"
-    r"lateral entry|entrance exam|jee|main|b.tech|btech|m.tech|mtech|mba|mca"
-    r")\b",
-    re.IGNORECASE,
-)
-
-def find_admission_matches(query: str) -> List[Document]:
-    """Returns verified admission and eligibility information."""
-    if not ADMISSION_PATTERNS.search(query):
-        return []
-
-    doc_data = {
-        "question": "What documents are required during B.Tech admission counseling?",
-        "answer": (
-            "Guru Nanak Dev Engineering College (GNDEC), Ludhiana - B.Tech Admission Documents:\n\n"
-            "### Documents Required for B.Tech Admission Counseling:\n"
-            "1. **Class 10 Certificate** (as proof of date of birth)\n"
-            "2. **Class 12 / 10+2 Marksheet** (qualifying examination)\n"
-            "3. **JEE Main Score Card** (for B.Tech admissions through JEE)\n"
-            "4. **Domicile Certificate** (for Punjab state quota / rural quota)\n"
-            "5. **Category/Reservation Certificate** (if applicable - SC/ST/OBC/EWS/Rural)\n"
-            "6. **Character Certificate** from last institution\n"
-            "7. **Migration Certificate** (if applicable)\n"
-            "8. **Medical Fitness Certificate**\n"
-            "9. **Passport size photographs**\n"
-            "10. **Aadhar Card** / Photo ID proof\n\n"
-            "### Eligibility Criteria:\n"
-            "- **B.Tech**: 10+2 with Physics, Chemistry, Mathematics (PCM) and JEE Main qualified\n"
-            "- **B.Tech Lateral Entry**: Diploma in Engineering / B.Sc with Mathematics\n"
-            "- **Rural Quota**: 70% rural quota for candidates from rural areas of Punjab with valid rural certificate\n\n"
-            "### Seat Distribution / Reservation:\n"
-            "- **85% Punjab State Quota** (including 70% rural quota)\n"
-            "- **15% Other States / All India Quota**\n"
-            "- Reservation categories: SC, ST, OBC, EWS, TFW, Rural, Sports, Defence, Freedom Fighter\n\n"
-            "### M.Tech Eligibility:\n"
-            "- **B.E. / B.Tech** with minimum **50%** marks (45% for reserved categories)\n"
-            "- **GATE** qualified candidates preferred; non-GATE may be considered based on merit\n\n"
-            "### MBA Eligibility:\n"
-            "- **Bachelor** degree in any discipline with minimum 50% marks\n"
-            "- **CMAT** / CAT / MAT / ATMA / other recognized entrance test\n\n"
-            "### MCA Eligibility:\n"
-            "- **Bachelor** degree with Mathematics at 10+2 or graduation level\n"
-            "- Minimum **50%** marks (45% for reserved categories)\n"
-        ),
-        "section": "Admissions & Eligibility",
-        "source_file": "_structured_admission",
         "is_aggregate": True,
     }
     return [metadata_to_doc(doc_data)]
@@ -1398,6 +1367,17 @@ HOSTEL_PATTERNS = re.compile(
 def find_hostel_matches(query: str) -> List[Document]:
     """Returns verified hostel and accommodation information."""
     if not HOSTEL_PATTERNS.search(query):
+        return []
+
+    q_lower = query.lower()
+    # Relevance gate: query must actually be about hostels, not just mention hostel in passing
+    hostel_topic_kws = {"hostel", "hostels", "accommodation", "room", "rooms", "mess", "boys hostel", "girls hostel", "hostel admission", "hostel fee", "hostel facilities", "hostel rules", "hostel accommodation"}
+    if not any(kw in q_lower.split() or kw in q_lower for kw in hostel_topic_kws):
+        return []
+
+    # Exclude queries asking about a specific department's hostels (not general hostel info)
+    dept_kws = {"cse", "computer science", "mechanical", "civil", "electrical", "ece", "electronics", "it", "information technology", "production", "architecture", "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.voc", "b.arch", "b.com", "department"}
+    if any(_word_in_query(kw, q_lower) for kw in dept_kws):
         return []
 
     doc_data = {
@@ -1437,6 +1417,20 @@ SPORTS_PATTERNS = re.compile(
 def find_sports_matches(query: str) -> List[Document]:
     """Returns verified sports and recreation facilities information."""
     if not SPORTS_PATTERNS.search(query):
+        return []
+
+    q_lower = query.lower()
+    # Relevance gate: query must actually be about sports
+    sports_kws = {"sports", "sport", "gymnasium", "gym", "ground", "playground", "stadium",
+                  "swimming pool", "pool", "indoor", "outdoor", "cricket", "football",
+                  "basketball", "volleyball", "badminton", "table tennis", "tennis",
+                  "athletics", "fitness", "recreation", "sports facilities", "sports complex"}
+    if not any(kw in q_lower for kw in sports_kws):
+        return []
+
+    # Exclude queries about a specific department's sports (not general sports info)
+    dept_kws = {"cse", "computer science", "mechanical", "civil", "electrical", "ece", "electronics", "it", "information technology", "production", "architecture", "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.voc", "b.arch", "b.com", "department"}
+    if any(_word_in_query(kw, q_lower) for kw in dept_kws):
         return []
 
     doc_data = {

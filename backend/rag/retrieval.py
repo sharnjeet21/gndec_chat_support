@@ -12,11 +12,86 @@ All thresholds and keys are read from .env — nothing is hardcoded.
 from __future__ import annotations
 import asyncio
 import logging
+import re
 from typing import Any
 
 from .contracts import RetrievalInput, RetrievalOutput, RetrievalResult, RetrievalSource
 
 logger = logging.getLogger(__name__)
+
+
+def _generate_query_variants(query: str) -> list[str]:
+    """Generate 3-4 query variants for multi-query retrieval (RAG-Fusion).
+    Uses keyword expansion and paraphrasing to improve recall for multilingual queries."""
+    variants = [query]
+    q_lower = query.lower()
+
+    # Punjabi/Hindi transliteration hints for common GNDEC terms
+    transliteration_map = {
+        "fees": ["फीस", "ਫ਼ੀਸ", "fee", "cost", "charges"],
+        "hod": ["head of department", "department head", " principal", "director"],
+        "admission": ["admission process", "eligibility", "quota", "counseling"],
+        "btech": ["b.tech", "bachelor of technology", "engineering"],
+        "mba": ["master of business administration"],
+        "mca": ["master of computer applications"],
+        "phd": ["ph.d", "doctorate", "doctoral"],
+        "placement": ["placement cell", "training and placement", "tnp"],
+        "hostel": ["hostel accommodation", "boys hostel", "girls hostel"],
+        "library": ["central library", "e-resources", "books"],
+    }
+
+    for key, alts in transliteration_map.items():
+        if key in q_lower:
+            for alt in alts[:2]:  # limit to 2 alts per key to avoid explosion
+                variant = q_lower.replace(key, alt)
+                if variant != q_lower and variant not in variants:
+                    variants.append(variant)
+
+    # Add step-back variant (broader question)
+    if any(kw in q_lower for kw in ["fee", "fees", "tuition"]):
+        variants.append("fee structure all programs GNDEC")
+    if any(kw in q_lower for kw in ["hod", "head", "professor"]):
+        variants.append("HOD department head GNDEC faculty")
+    if any(kw in q_lower for kw in ["admission", "eligibility"]):
+        variants.append("admission process eligibility GNDEC")
+
+    # Deduplicate and limit
+    seen = set()
+    result = []
+    for v in variants:
+        if v not in seen:
+            seen.add(v)
+            result.append(v)
+    return result[:6]  # cap at 6 variants for performance
+
+
+def _generate_hyde_document(query: str) -> str:
+    """Generate a hypothetical answer document (HyDE) for retrieval.
+    Uses keyword-based hypothetical content without LLM call to avoid latency."""
+    q_lower = query.lower()
+    parts = [f"GNDEC information about: {query}\n"]
+
+    if any(kw in q_lower for kw in ["fee", "fees", "tuition", "cost"]):
+        parts.append("Fee structure details including semester fees, hostel fees, TFW, PMS scholarship amounts.")
+    if any(kw in q_lower for kw in ["hod", "head of department", "professor"]):
+        parts.append("HOD names, designations, emails, department faculty directory.")
+    if any(kw in q_lower for kw in ["admission", "eligibility"]):
+        parts.append("Admission process, eligibility criteria, quotas, entrance exams, counseling.")
+    if any(kw in q_lower for kw in ["btech", "b.tech", "course", "program"]):
+        parts.append("B.Tech branches, courses offered, program details.")
+    if any(kw in q_lower for kw in ["hostel", "accommodation"]):
+        parts.append("Hostel facilities, rooms, mess, accommodation details.")
+    if any(kw in q_lower for kw in ["library", "books", "e-resources"]):
+        parts.append("Central library, books, journals, e-resources, reading room.")
+    if any(kw in q_lower for kw in ["placement", "tnp", "training"]):
+        parts.append("Training and placement cell, companies, placements, internships.")
+    if any(kw in q_lower for kw in ["autonomous", "affiliated", "naac", "accreditation"]):
+        parts.append("Autonomous status, university affiliation, NAAC accreditation, establishment.")
+
+    if len(parts) == 1:
+        parts.append(f"Information about {query} at Guru Nanak Dev Engineering College Ludhiana.")
+
+    return "\n".join(parts)
 
 
 async def execute(input_: RetrievalInput) -> RetrievalOutput:
@@ -46,11 +121,24 @@ async def execute(input_: RetrievalInput) -> RetrievalOutput:
 
     for sub_query in input_.sub_queries:
         try:
-            # ── Stage 1: FAISS + BM25 Hybrid Retrieval ──────────────────────
-            docs = await asyncio.to_thread(vector_retrieve, sub_query, k=input_.top_k)
+            # ── Stage 1: Multi-Query Retrieval (RAG-Fusion) ────────────────────
+            # Generate query variants + HyDE hypothetical document to improve recall
+            query_variants = _generate_query_variants(sub_query)
+            hyde_doc = _generate_hyde_document(sub_query)
+
+            # Retrieve for original query + top 2 variants + HyDE doc (cap for performance)
+            retrieve_queries = [sub_query] + query_variants[1:3] + [hyde_doc]
+            # Deduplicate while preserving order
+            seen_q = set()
+            retrieve_queries = [q for q in retrieve_queries if not (q in seen_q or seen_q.add(q))]
+
+            all_sub_docs: list = []
+            for rq in retrieve_queries:
+                docs = await asyncio.to_thread(vector_retrieve, rq, k=input_.top_k)
+                all_sub_docs.extend(docs)
 
             documents = []
-            for doc in docs:
+            for doc in all_sub_docs:
                 doc_dict = {
                     "content": doc.page_content,
                     "metadata": doc.metadata,

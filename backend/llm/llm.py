@@ -9,6 +9,7 @@ import os
 import re
 import time
 import asyncio
+import contextvars
 import logging
 from typing import List, Optional, Dict, Tuple
 from dotenv import load_dotenv
@@ -113,6 +114,12 @@ LLM_TOP_P = float(os.getenv("LLM_TOP_P", "0.9"))
 _model_failure_counts: Dict[str, int] = {}
 _FAILURE_THRESHOLD = 3  # Skip model after 3 consecutive failures
 
+# Per-request failure counter (context-local) so a bad model in one request
+# doesn't poison every subsequent request until cooldown expires.
+_request_failure_counts: contextvars.ContextVar[Dict[str, int]] = contextvars.ContextVar(
+    "_request_failure_counts", default={}
+)
+
 
 def _mark_model_cooldown(model_name: str) -> None:
     """Mark a model as temporarily unavailable due to rate limit or error."""
@@ -127,20 +134,24 @@ def _is_model_on_cooldown(model_name: str) -> bool:
 
 
 def _record_model_failure(model_name: str) -> None:
-    """Increment failure count for a model."""
-    _model_failure_counts[model_name] = _model_failure_counts.get(model_name, 0) + 1
-    if _model_failure_counts[model_name] >= _FAILURE_THRESHOLD:
+    """Increment failure count for a model within the current request."""
+    counts = _request_failure_counts.get()
+    counts[model_name] = counts.get(model_name, 0) + 1
+    _request_failure_counts.set(counts)
+    if counts[model_name] >= _FAILURE_THRESHOLD:
         _mark_model_cooldown(model_name)
         logger.warning(
-            f"Model {model_name} failed {_model_failure_counts[model_name]} times, "
+            f"Model {model_name} failed {counts[model_name]} times this request, "
             f"placing on cooldown for {COOLDOWN_DURATION_SEC} seconds"
         )
 
 
 def _reset_model_failure_count(model_name: str) -> None:
-    """Reset failure count for a model on success."""
-    if model_name in _model_failure_counts:
-        del _model_failure_counts[model_name]
+    """Reset failure count for a model within the current request."""
+    counts = _request_failure_counts.get()
+    if model_name in counts:
+        del counts[model_name]
+        _request_failure_counts.set(counts)
 
 
 async def _fetch_groq_models() -> List[str]:
@@ -324,6 +335,9 @@ async def call_model_async(
     last_error: Optional[Exception] = None
     tried_models = set()
 
+    # Initialize per-request failure counter so failures don't leak across requests
+    _request_failure_counts.set({})
+
     # Use unified tier list (GROQ → OMNIROUTE → NVIDIA → OLLAMA)
     tier_list = _get_model_tiers()
 
@@ -412,6 +426,9 @@ async def call_model_async_stream(
         error_msg = f"No model clients available for streaming."
         logger.error(error_msg)
         raise RuntimeError(error_msg)
+
+    # Initialize per-request failure counter so failures don't leak across requests
+    _request_failure_counts.set({})
 
     logger.info(
         f"Starting LLM stream with tiers: {[(t[0], t[2]) for t in tier_list]}"

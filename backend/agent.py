@@ -107,7 +107,7 @@ def format_source_item(doc: dict, index: int = 1) -> dict:
         "question": question,
         "section": section,
         "doc_url": doc_url,
-        "content": doc.get("content", "")[:500],
+        "content": doc.get("content", ""),
         "metadata": meta,
     }
 
@@ -423,6 +423,21 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         except Exception as e:
             logging.warning(f"Sensitive query check failed for query '{query}': {e}")
 
+        # ── Semantic cache lookup ─────────────────────────────────────────
+        try:
+            q_vec = encode_query(query)
+            cache_hit = global_semantic_cache.lookup(query, q_vec)
+            if cache_hit:
+                return {
+                    "answer": cache_hit.get("answer", ""),
+                    "sources": cache_hit.get("sources", []),
+                    "cached": True,
+                    "verification_status": cache_hit.get("verification_status", "grounded"),
+                    "cached_at": cache_hit.get("cached_at"),
+                }
+        except Exception as e:
+            logging.warning(f"Cache lookup failed for query '{query}': {e}")
+
         # ── Early structured lookup for fee & faculty queries ──────────────────
         # Direct structured lookups require BOTH a keyword match AND a structured
         # source with source_file == "_structured_fee" / "_structured_faculty".
@@ -466,7 +481,9 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
                 ])
 
             # Course/program queries — load ALL courses_offered.json entries for full coverage
-            if any(kw in q_lower for kw in ["course", "courses", "program", "programs", "branch", "branches", "degree", "degrees",
+            # Skip if query is primarily about admission (to avoid course docs dominating admission answers)
+            admission_kw_present = any(kw in q_lower for kw in ["admission", "admissions", "admit", "eligibility", "reservation", "quota", "rural", "10+2", "cutoff", "counseling", "counselling", "entrance", "jee", "gate", "process", "procedure", "steps", "how to apply", "apply", "document", "certificate", "domicile"])
+            if not admission_kw_present and any(kw in q_lower for kw in ["course", "courses", "program", "programs", "branch", "branches", "degree", "degrees",
                                               "b.tech", "m.tech", "mba", "mca", "bca", "bba", "b.com", "b.voc", "b.arch", "phd", "ph.d", "doctoral",
                                               "duration", "specialization", "specializations", "lateral", "leet", "ug", "pg",
                                               "ਕੋਰਸ", "ਪ੍ਰੋਗਰਾਮ", "ਬ੍ਰਾਂਚ", "ਪੜ੍ਹਾਏ", "ਜਾਣਦੇ", "ਕਿਹੜੇ"]):
@@ -567,6 +584,20 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
                         "question": (d.metadata or {}).get("question", ""),
                     })
                     for d in tnp_docs
+                ])
+
+            # Sports queries — bypass institution gate since "campus" triggers institution matcher
+            if any(kw in q_lower for kw in ["sports", "sport", "gymnasium", "gym", "ground", "playground", "stadium", "swimming pool", "pool", "indoor", "outdoor", "cricket", "football", "basketball", "volleyball", "badminton", "table tennis", "tennis", "athletics", "fitness", "recreation", "sports facilities", "sports complex"]):
+                sports_docs = await asyncio.to_thread(find_sports_matches, query)
+                structured_sources.extend([
+                    _normalize_structured_source({
+                        "content": d.page_content,
+                        "metadata": d.metadata,
+                        "source_file": d.metadata.get("source_file"),
+                        "answer": (d.metadata or {}).get("answer", ""),
+                        "question": (d.metadata or {}).get("question", ""),
+                    })
+                    for d in sports_docs
                 ])
 
             # Institution queries
@@ -721,13 +752,21 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         # Check if cached (based on pipeline metadata)
         cached = ctx.metadata.get("cached", False) if ctx.metadata else False
 
-        return {
+        response = {
             "answer": answer,
             "sources": sources,
             "cached": cached,
             "verification_status": verification_status,
             "request_id": ctx.request_id,
         }
+
+        # ── Store in semantic cache ───────────────────────────────────────
+        try:
+            global_semantic_cache.store(query, None, response)
+        except Exception as e:
+            logging.warning(f"Cache store failed for query '{query}': {e}")
+
+        return response
 
     except Exception as e:
         logging.exception(f"answer_sync failed for query: {query}")
