@@ -94,9 +94,36 @@ if os.path.exists(ADMISSION_PATH):
 
 # Embedding Model (CPU)
 MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "intfloat/multilingual-e5-small")
+INDICBERT_MODEL_NAME = os.getenv("INDICBERT_MODEL_NAME", None)
 IS_E5_MODEL = "e5" in MODEL_NAME.lower()
 logger.info(f"Loading embedding model: {MODEL_NAME} on CPU")
 embed_model = SentenceTransformer(MODEL_NAME, device="cpu")
+
+# Optionally load IndicBERT for multilingual (Punjabi/Hindi) retrieval
+INDIC_EMBED_MODEL = None
+if os.getenv("USE_INDICBERT", "false").strip().lower() == "true" and INDICBERT_MODEL_NAME:
+    logger.info(f"Loading IndicBERT model: {INDICBERT_MODEL_NAME} on CPU")
+    INDIC_EMBED_MODEL = SentenceTransformer(INDICBERT_MODEL_NAME, device="cpu")
+
+# Cross-Encoder Re-ranker (CPU)
+IS_E5_MODEL = "e5" in MODEL_NAME.lower()
+USE_INDICBERT = os.getenv("USE_INDICBERT", "false").strip().lower() == "true"
+logger.info(f"Loading embedding model: {MODEL_NAME} on CPU")
+embed_model = SentenceTransformer(MODEL_NAME, device="cpu")
+
+# Optionally load IndicBERT for multilingual retrieval
+INDIC_EMBED_MODEL = None
+if USE_INDICBERT and INDICBERT_MODEL_NAME:
+    logger.info(f"Loading IndicBERT model: {INDICBERT_MODEL_NAME} on CPU")
+    INDIC_EMBED_MODEL = SentenceTransformer(INDICBERT_MODEL_NAME, device="cpu")
+
+# Optionally load a second embedding model for multilingual (Indic) retrieval
+INDICBERT_MODEL_NAME = os.getenv("INDICBERT_MODEL_NAME", None)  # e.g., ai4bharat/indic-bert
+USE_INDICBERT = os.getenv("USE_INDICBERT", "false").strip().lower() == "true"
+INDIC_EMBED_MODEL = None
+if USE_INDICBERT and INDICBERT_MODEL_NAME:
+    logger.info(f"Loading IndicBERT model: {INDICBERT_MODEL_NAME} on CPU")
+    INDIC_EMBED_MODEL = SentenceTransformer(INDICBERT_MODEL_NAME, device="cpu")
 
 # Cross-Encoder Re-ranker (CPU)
 RERANKER_MODEL_NAME = os.getenv("RERANKER_MODEL_NAME", "cross-encoder/ms-marco-MiniLM-L-6-v2")
