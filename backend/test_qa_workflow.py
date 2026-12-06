@@ -26,12 +26,28 @@ import urllib.request
 import urllib.parse
 import argparse
 import time
+import asyncio
+import logging
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Optional, AsyncGenerator
 
 API_BASE = os.getenv("TEST_API_BASE", "http://127.0.0.1:8000")
 API_KEY = os.getenv("TEST_API_KEY", "naman@1234")
 TIMEOUT = int(os.getenv("TEST_TIMEOUT", "120"))
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Optional LLM judge import for H2 evaluation
+try:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from backend.llm.llm import call_model_async as _call_model_async
+    from backend.rag.llm_judge import score_answer_with_llm_judge
+    LLM_JUDGE_AVAILABLE = True
+except Exception as e:
+    LLM_JUDGE_AVAILABLE = False
+    _call_model_async = None
+    score_answer_with_llm_judge = None
 
 
 def load_gold_set(path: str) -> List[Dict[str, Any]]:
@@ -80,13 +96,25 @@ def score_answer(
     answer: str,
     verification_status: str,
     ground_truth: Dict[str, Any],
-) -> Tuple[bool, List[str], Dict[str, bool]]:
+    sources: Optional[List[Dict[str, Any]]] = None,
+    query: Optional[str] = None,
+    call_model_async=None,
+) -> Tuple[bool, List[str], Dict[str, Any]]:
     """
     Score the model's answer against ground truth.
     Returns (passed, reasons, checks).
+
+    Optional LLM judge scoring:
+      - sources: retrieved source documents for LLM judge context
+      - query: the original question for LLM judge context
+      - call_model_async: the LLM call function for LLM judge scoring
+
+    If call_model_async is provided and LLM judge is available, adds:
+      - checks["llm_judge_overall_score"]: float 0..1
+      - checks["llm_judge_passed"]: bool
     """
     reasons: List[str] = []
-    checks: Dict[str, bool] = {}
+    checks: Dict[str, Any] = {}
 
     should_abstain = ground_truth.get("should_abstain", False)
     key_facts = ground_truth.get("key_facts", [])
@@ -134,6 +162,29 @@ def score_answer(
     # 5. Error check
     checks["no_api_error"] = "error" not in str(answer).lower() or verification_status != "error"
 
+    # 6. LLM Judge scoring (if available and configured) — additive scoring only,
+    # does NOT block PASS; key facts remain the primary scoring mechanism
+    if call_model_async and LLM_JUDGE_AVAILABLE and sources is not None:
+        try:
+            judge_passed, judge_reasons, judge_checks = asyncio.run(
+                score_answer_with_llm_judge(
+                    query=query,
+                    answer=answer,
+                    sources=sources,
+                    call_model_async=call_model_async,
+                )
+            )
+            checks["llm_judge_overall_score"] = judge_checks.get("overall_score", 0.0)
+            checks["llm_judge_faithfulness"] = judge_checks.get("faithfulness", 0.0)
+            checks["llm_judge_answer_relevance"] = judge_checks.get("answer_relevance", 0.0)
+            checks["llm_judge_context_precision"] = judge_checks.get("context_precision", 0.0)
+            checks["llm_judge_passed"] = judge_passed
+            if judge_reasons:
+                checks["llm_judge_reasons"] = judge_reasons
+        except Exception as e:
+            logger.warning(f"LLM judge scoring failed: {e}")
+            checks["llm_judge_error"] = str(e)
+
     passed = (
         checks["abstention_correct"]
         and checks["all_key_facts_present"]
@@ -149,8 +200,14 @@ def run_workflow(
     gold_set_file: str,
     limit: int | None = None,
     report_out: str | None = None,
+    call_model_async=None,
+    use_llm_judge: bool = False,
 ) -> Dict[str, Any]:
-    """Run the full Q&A testing workflow."""
+    """Run the full Q&A testing workflow.
+
+    If call_model_async is provided and LLM_JUDGE_AVAILABLE, additionally scores
+    answers using LLM-as-judge (faithfulness, answer relevance, context precision).
+    """
     pairs = load_gold_set(gold_set_file)
     if limit is not None:
         pairs = pairs[:limit]
@@ -165,6 +222,7 @@ def run_workflow(
     print(f"Gold set: {gold_set_file}")
     print(f"Questions: {total}")
     print(f"API: {API_BASE}")
+    print(f"LLM Judge: {'enabled' if call_model_async and LLM_JUDGE_AVAILABLE else 'disabled'}")
     print(f"Started: {datetime.now().isoformat()}")
     print()
 
@@ -202,7 +260,14 @@ def run_workflow(
         answer = response.get("answer", "")
         vs = response.get("verification_status", "unknown")
 
-        ok, reasons, checks = score_answer(answer, vs, gt)
+        ok, reasons, checks = score_answer(
+            answer=answer,
+            verification_status=vs,
+            ground_truth=gt,
+            sources=response.get("sources", []),
+            query=query,
+            call_model_async=call_model_async if LLM_JUDGE_AVAILABLE else None,
+        )
 
         if ok:
             passed += 1
@@ -268,10 +333,16 @@ def main():
                         help="Limit number of questions to test")
     parser.add_argument("--report-out", type=str, default=None,
                         help="Path to save JSON report")
+    parser.add_argument("--llm-judge", action="store_true",
+                        help="Enable LLM-as-judge scoring (requires GROQ API)")
     args = parser.parse_args()
 
-    run_workflow(args.gold_set_file, args.limit, args.report_out)
-
+    run_workflow(
+        args.gold_set_file,
+        args.limit,
+        args.report_out,
+        call_model_async=_call_model_async if args.llm_judge and LLM_JUDGE_AVAILABLE else None,
+    )
 
 if __name__ == "__main__":
     main()
