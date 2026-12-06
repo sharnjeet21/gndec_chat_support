@@ -1,9 +1,6 @@
-# backend/domain_guard.py
 import os
 import re
 import logging
-import faiss
-from .vectorstore import embed_model, faiss_index, META, format_query_embedding_input
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +46,7 @@ EXTERNAL_INSTITUTIONS_PATTERNS = [
     r"\b(iit|iits|nit|nits|iiit|iiits|bits|bits pilani|tiet|lpu|lovely professional|cu gharuan|chandigarh university|cgc|cgc landran|cgc jhanjeri|sliet|mrsptu|panjab university|pu chd|delhi university|du|jnu|bhu|amu|dtu|nsut|pec|pec chandigarh|iim|aiims|harvard|mit|stanford|oxford|cambridge)\b",
     r"\b(thapar\s+(?:university|institute|college|patiala|tiet|campus|admission|cutoff|fees?|placements?)|chitkara\s+(?:university|campus|admission|cutoff|fees?)|amity\s+(?:university|campus|admission|cutoff|fees?))\b",
     r"\b(iit\s+(bombay|delhi|madras|kanpur|kharagpur|roorkee|guwahati|hyderabad|indore|varanasi|ropar|patna|gandhinagar|bhubaneswar))\b",
-    r"\b(nit\s+(jalandhar|kurukshetra|trichy|surathkal|warangal|calicut|rourkela|silchar|hamirpur|durgapur))\b",
+    r"\b(nit\s+(jalandhar|kurukshetra|trichy|surathkal|warangal|calicut|warangal|silchar|hamirpur|durgapur))\b",
     # Guru Nanak Dev University (GNDU) & Constituent/Affiliated Colleges & Regional Campuses
     r"\b(gndu|guru nanak dev university|g\.n\.d\.u)\b",
     r"\b(?:gndu|guru nanak dev university)\s+(?:college|campus|constituent|regional campus|rc|amritsar|jalandhar|gurdaspur|sathiala|firozpur|muktsar)\b",
@@ -76,9 +73,7 @@ GNDEC_REGEX = re.compile(r"\b(gndec|gne|guru nanak dev engineering college|guru 
 
 OOD_PATTERNS = [
     r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl score|cricket score|olympics|fifa world cup)\b",
-    # Coding intent only when the target is clearly a programming artifact, not a college program
-    r"\b(write|create|implement|debug|generate)\b.*?\b(script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
-    r"\b(give me|show me)\b.*?\b(script|code|algorithm|function|class|method|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
+    r"\b(write|create|implement|debug|code|generate|give me|show me)\b.*?\b(program|script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
     r"\b(solve (this|the|an|a)?\s*equation|math problem|differentiate|integrate|calculate derivative|theory of relativity|albert einstein|quantum mechanics|quantum entanglement|quantum computing|speed of light|black hole|photosynthesis|mitochondria|gravitation|thermodynamics|nuclear fission|periodic table)\b",
     r"\b\d+[xX]\s*[\^\*]\s*\d+\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",   # polynomial equation like 4x^2 + 12x + 9 = 0
     r"\b(x\s*[\^\*]\s*2|x\s*\*\s*x|x\s*2)\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",  # x^2 equation
@@ -126,24 +121,29 @@ def is_out_of_domain(query: str) -> bool:
 
     # 4. Dense semantic similarity fallback (faiss_index is IndexFlatIP -> Inner Product = Cosine Similarity)
     # Must use the same query-side prefix as indexing (e5 needs "query: "), or the cosine is meaningless.
-    vec = embed_model.encode([format_query_embedding_input(query)], convert_to_numpy=True).astype("float32")
-    faiss.normalize_L2(vec)
-    scores, ids = faiss_index.search(vec, 1)
+    try:
+        from .vectorstore import embed_model, faiss_index, META, format_query_embedding_input
+        vec = embed_model.encode([format_query_embedding_input(query)], convert_to_numpy=True).astype("float32")
+        faiss.normalize_L2(vec)
+        scores, ids = faiss_index.search(vec, 1)
 
-    cosine_sim = float(scores[0][0])
-    idx = int(ids[0][0])
+        cosine_sim = float(scores[0][0])
+        idx = int(ids[0][0])
 
-    if idx >= 0 and idx < len(META):
-        nearest_q = META[idx].get("question", "")
-        blocked = cosine_sim < OUT_OF_DOMAIN_SIMILARITY_THRESHOLD
-        logger.info(
-            f"[DOMAIN GUARD] query={query!r} | "
-            f"nearest={nearest_q!r} | "
-            f"Cosine={cosine_sim:.4f} | "
-            f"threshold={OUT_OF_DOMAIN_SIMILARITY_THRESHOLD} | "
-            f"blocked={blocked}"
-        )
-        return blocked
-    else:
-        logger.info(f"[DOMAIN GUARD] query={query!r} | no neighbor found | blocked=True")
+        if idx >= 0 and idx < len(META):
+            nearest_q = META[idx].get("question", "")
+            blocked = cosine_sim < OUT_OF_DOMAIN_SIMILARITY_THRESHOLD
+            logger.info(
+                f"[DOMAIN GUARD] query={query!r} | nearest={nearest_q!r} | "
+                f"Cosine={cosine_sim:.4f} | threshold={OUT_OF_DOMAIN_SIMILARITY_THRESHOLD} | "
+                f"blocked={blocked}"
+            )
+            return blocked
+        else:
+            logger.info(f"[DOMAIN GUARD] query={query!r} | no neighbor found | blocked=True")
+            return True
+    except Exception as e:
+        logger.warning(f"Domain guard semantic check failed for query '{query}': {e}")
         return True
+
+    return False
