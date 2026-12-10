@@ -1,9 +1,85 @@
-node_modules/
-support_ui/node_modules/
+# ---------------------------------------------------------------
+# .dockerignore — GNDEC RAG Chatbot
+# Files/dirs excluded from the Docker build context.
+# ---------------------------------------------------------------
+
+# --- Git ---
+.git/
+.github/
+.gitignore
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
 venv/
 .venv/
-__pycache__/
-*.pyc
-.git/
-.DS_Store
+env/
+.venv-win/
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+.pytest_cache/
+
+# --- Environment & secrets (never bake secrets into images) ---
 .env
+.env.*
+!.env.example
+.env.bak
+
+# --- Data / models (large binaries & caches) ---
+backend/faiss_store/faq.index
+backend/faiss_store/meta.json
+dump.rdb
+data.db
+*.sqlite3
+TECH_STACK.Modelsdata.db
+Placement_Brochure_2026.pdf
+"data ex/"
+
+# --- Frontend (built at image build time; node_modules excluded) ---
+support_ui/node_modules/
+support_ui/dist/
+support_ui/.env
+support_ui/.env.*
+support_ui/.env.production
+support_ui/.env.ngrok
+
+# --- OS & IDE ---
+.DS_Store
+.AppleDouble
+.LSOverride
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- Logs & temp ---
+*.log
+/tmp/
+temp*.txt
+frontend_startup.log
+
+# --- Binaries & large docs ---
+cloudflared
+*.pdf
+!data/documents/*.pdf
+*.tex
+TR_102/
+
+# --- Local agent / tool caches (not needed at runtime) ---
+.claude/
+.codex-run/
+.firecrawl/
+.ignore
+/graft/
+
+# --- Misc ---
+certs/
+docs/
+*.aux
+*.log

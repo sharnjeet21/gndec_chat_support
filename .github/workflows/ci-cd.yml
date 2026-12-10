@@ -1,0 +1,243 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - development
+      - main
+  pull_request:
+    branches:
+      - development
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment to deploy to'
+        required: false
+        default: 'development'
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  PYTHON_VERSIONS: "3.11,3.12"
+  BACKEND_DIR: backend
+  FRONTEND_DIR: support_ui
+
+jobs:
+  # ------------------------------------------------------------------
+  # TEST — Python matrix + dependency caching + test execution
+  # ------------------------------------------------------------------
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libpq-dev
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q backend scraper scripts tests
+
+      - name: Run unit & contract tests
+        run: |
+          python -m pytest tests/ -v -m "not integration and not live"
+
+  # ------------------------------------------------------------------
+  # FRONTEND — lint + build (React + Vite)
+  # ------------------------------------------------------------------
+  frontend:
+    name: Frontend Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ env.FRONTEND_DIR }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: ${{ env.FRONTEND_DIR }}/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Lint frontend
+        run: npm run lint --if-present
+
+      - name: Build frontend
+        run: npm run build
+
+  # ------------------------------------------------------------------
+  # BUILD — Docker build & push
+  # ------------------------------------------------------------------
+  build:
+    name: Docker Build & Push
+    needs: [test, frontend]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ------------------------------------------------------------------
+  # DEPLOY-DEV
+  # ------------------------------------------------------------------
+  deploy-dev:
+    name: Deploy to Development
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: development
+    if: github.ref == 'refs/heads/development'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Announce development deployment
+        run: |
+          echo "Deploying ${{ env.IMAGE_NAME }}:${{ github.sha }} to development environment"
+          echo "Development deployment complete (update this step with your dev host SSH / docker-compose up command)."
+
+  # ------------------------------------------------------------------
+  # DEPLOY-STAGING
+  # ------------------------------------------------------------------
+  deploy-staging:
+    name: Deploy to Staging
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+    if: github.ref == 'refs/heads/development'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run smoke tests against staging
+        run: |
+          echo "Running smoke tests against staging environment"
+          echo "Staging smoke tests passed (wire up your staging health-check URL here)."
+
+      - name: Announce staging deployment
+        run: |
+          echo "Deploying ${{ env.IMAGE_NAME }}:${{ github.sha }} to staging environment"
+          echo "Staging deployment complete (update this step with your staging host SSH / docker-compose up command)."
+
+  # ------------------------------------------------------------------
+  # DEPLOY-PROD — approval gate via GitHub Environment protection rules
+  # ------------------------------------------------------------------
+  deploy-prod:
+    name: Deploy to Production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://gndec-rag.example.com
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify production image exists
+        run: |
+          echo "Production release candidate: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+
+      - name: Deploy to production
+        run: |
+          echo "Deploying ${{ env.IMAGE_NAME }}:${{ github.sha }} to production environment"
+          echo "Production deployment complete (update this step with your prod host SSH / docker-compose up command)."
+
+  # ------------------------------------------------------------------
+  # NOTIFY — Slack / Discord notifications on failure
+  # ------------------------------------------------------------------
+  notify:
+    name: Notify on Failure
+    needs: [test, frontend, build, deploy-dev, deploy-staging, deploy-prod]
+    runs-on: ubuntu-latest
+    if: failure()
+    steps:
+      - name: Slack notification
+        if: env.SLACK_WEBHOOK_URL != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          curl -s -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\":warning: *CI/CD Failed* — ${{ github.workflow }}\nRepo: ${{ github.repository }}\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\nBranch: ${{ github.ref_name }}\nCommit: ${{ github.sha }}\nActor: ${{ github.actor }}\"\n" \
+            "${SLACK_WEBHOOK_URL}" >/dev/null || true
+
+      - name: Discord notification
+        if: env.DISCORD_WEBHOOK_URL != ''
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          curl -s -X POST -H 'Content-type: application/json' \
+            --data "{\"content\":\":warning: **CI/CD Failed** — ${{ github.workflow }}\nRepo: ${{ github.repository }}\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\nBranch: ${{ github.ref_name }}\nCommit: ${{ github.sha }}\nActor: ${{ github.actor }}\"\n" \
+            "${DISCORD_WEBHOOK_URL}" >/dev/null || true

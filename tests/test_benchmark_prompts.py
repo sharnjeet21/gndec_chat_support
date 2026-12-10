@@ -16,7 +16,7 @@ import urllib.request
 import os
 
 API_URL = "http://localhost:8000/api/ask"
-API_KEY = "naman@1234"
+API_KEY = os.getenv("TEST_API_KEY") or os.getenv("API_KEY")
 
 PROMPTS = [
     # ── Category 1: General College & Foundation (1-5) ──

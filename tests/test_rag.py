@@ -3,7 +3,7 @@ import json
 import urllib.parse
 
 def ask_bot(question):
-    headers = {"X-API-KEY": "naman@1234"}
+    headers = {"X-API-KEY": os.getenv("API_KEY", "")}
     
     # Start session first
     session_url = "http://localhost:8000/api/start_session?phone=12345&session_id=test_session_tree"

@@ -1,0 +1,132 @@
+# ---------------------------------------------------------------
+# docker-compose.prod.yml — GNDEC RAG Chatbot (production override)
+#
+# Extends docker-compose.yml with production hardening:
+#   * non-root user (enforced in Dockerfile)
+#   * no new privileges + dropped Linux capabilities
+#   * read-only root filesystem where possible
+#   * resource limits
+#   * secrets via env_file only (NOT bind-mounted)
+#   * no exposed host ports except the app (db/redis internal-only)
+#   * resource reservations & restarts
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Required env (set in .env or environment, never committed):
+#   DATABASE_URL, REDIS_URL, API_KEY, SECRET_KEY, GROQ_API_KEY (or other LLM key)
+# ---------------------------------------------------------------
+
+services:
+  app:
+    container_name: gndec_rag_app_prod
+    restart: always
+    ports:
+      # Publish only the backend port in production
+      - "8000:8000"
+    env_file:
+      - .env
+    # Do NOT bind-mount source code or .env in production — image is immutable
+    volumes:
+      - model_cache:/root/.cache:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Security hardening
+    user: "1000:1000"                       # non-root appuser (uid/gid set in Dockerfile)
+    read_only_root_filesystem: true         # prevent writing into image layers
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN      # needed for file ownership at startup
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    # Resource limits (production)
+    cpus: "2"
+    mem_limit: 2g
+    memswap_limit: 0
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  postgres:
+    container_name: gndec_rag_postgres_prod
+    restart: always
+    # Database NOT exposed to the host in production (internal network only)
+    ports: []
+    environment:
+      POSTGRES_USER: support_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: support_ai
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Security
+    user: "999:999"
+    read_only_root_filesystem: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1"
+    mem_limit: 1g
+    memswap_limit: 0
+    pids_limit: 50
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support_user -d support_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    secrets:
+      - postgres_password
+
+  redis:
+    container_name: gndec_rag_redis_prod
+    restart: always
+    ports: []  # internal only
+    command: redis-server --appendonly yes --requirepass /run/secrets/redis_password
+    volumes:
+      - redis_data:/data
+    # Security
+    user: "999:999"
+    read_only_root_filesystem: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 512m
+    memswap_limit: 0
+    pids_limit: 50
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    secrets:
+      - redis_password
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+
+volumes:
+  postgres_data:
+  redis_data:
+  model_cache:
+    driver: local
+    driver_opts:
+      o: bind
+      type: none
+      device: ${PWD}/model_cache

@@ -66,3 +66,14 @@ TR_102/
 /graft/
 !tests/
 !*.md
+
+# ── Test artifacts & scratch files ───────────────────────────
+qa_report*.json
+qa_500_results.jsonl
+previous/
+SDG_Mapping_Report.aux
+test_vector*.py
+run_final_tests.py
+parse_agents.py
+extract_qa.py
+build_data.py

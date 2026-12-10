@@ -6,7 +6,7 @@ import os
 import sys
 
 # Setup
-os.environ["API_KEY"] = "naman@1234"
+os.environ["API_KEY"] = os.getenv("API_KEY", "")
 
 # Add project root to path
 sys.path.insert(0, "/home/sharnjeet-singh/Developer/gndec_rag")

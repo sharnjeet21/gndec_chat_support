@@ -1,47 +1,36 @@
+# ---------------------------------------------------------------
+# docker-compose.yml — GNDEC RAG Chatbot (development)
+#
+# Services:
+#   app     - FastAPI backend (built from Dockerfile, hot-reload via volumes)
+#   postgres - PostgreSQL database
+#   redis    - Redis cache / session store
+#
+# Usage:
+#   docker compose up -d --build
+#   docker compose down -v
+# ---------------------------------------------------------------
+
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: tech_support_postgres
-    restart: always
-    environment:
-      POSTGRES_USER: support_user
-      POSTGRES_PASSWORD: support_pass
-      POSTGRES_DB: support_ai
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U support_user -d support_ai"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: tech_support_redis
-    restart: always
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  web:
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: tech_support_web
-    restart: always
+    container_name: gndec_rag_app
+    restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      # Override for Docker networking (service names as hosts)
+      DATABASE_URL: postgresql://support_user:support_pass@postgres:5432/support_ai
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      REDIS_URL: redis://redis:6379/0
+      # Development: enable auto-reload
+      UVICORN_RELOAD: "1"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,12 +39,65 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./backend:/app/backend
-      - ./data:/app/data
-      - ./scripts:/app/scripts
-      - ./support_ui/dist:/app/support_ui/dist
+      # Mount source for live reload during development
+      - ./backend:/app/backend:ro
+      - ./data:/app/data:ro
+      - ./support_ui/dist:/app/support_ui/dist:ro
       - ./.env:/app/.env:ro
+      # Persist model / FAISS cache across container recreations
       - model_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    # Resource limits (development guardrails)
+    cpus: "2"
+    mem_limit: 2g
+    memswap_limit: 1g
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: gndec_rag_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: support_user
+      POSTGRES_PASSWORD: support_pass
+      POSTGRES_DB: support_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support_user -d support_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    # Resource limits
+    cpus: "1"
+    mem_limit: 1g
+    memswap_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    container_name: gndec_rag_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    # Resource limits
+    cpus: "0.5"
+    mem_limit: 512m
+    memswap_limit: 256m
 
 volumes:
   postgres_data:

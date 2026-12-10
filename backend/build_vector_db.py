@@ -267,6 +267,8 @@ def load_all_faqs() -> list:
     all_faqs += load_flat_json("courses_offered.json")
     all_faqs += load_flat_json("notices.json")
     all_faqs += load_flat_json("datesheets.json")
+    all_faqs += load_flat_json("faculty_teaching_subjects.json")  # Dec 7 — from department timetables (FET)
+    all_faqs += load_flat_json("faculty_short_codes.json")        # Dec 7 — faculty short name/code mappings (MK -> Pf. Maninder kaur)
 
     # ---- Authoritative / latest data (overwrites any stale duplicates above) ----
     all_faqs += load_flat_json("verified_facts.json")   # Sep 6  — post-scrape corrections

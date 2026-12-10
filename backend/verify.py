@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 SENSITIVE_OR_UNANSWERABLE_PATTERNS = [
     r"\b(private|personal)\s+(bank\s+account|account\s+number|phone\s+number|mobile\s+number|home\s+address|email\s+password|login\s+password|wifi\s+password|campus\s+wifi\s+password|network\s+password|hotspot\s+password)\b",
     r"\b(private|personal)\s+password\b.*?\b(wifi|network|campus|hotspot)\b",
-    r"\b(wifi\s+password|campus\s+wifi\s+password|network\s+password|admin\s+password|root\s+password|security\s+pin|atm\s+pin|hotspot\s+password)\b",
+    r"\b(wifi\s+password|campus\s+wifi\s+password|network\s+password|admin\s+password|admin\s+panel\s+password|root\s+password|security\s+pin|atm\s+pin|hotspot\s+password)\b",
     r"\b(lunch\s+menu|dinner\s+menu|breakfast\s+menu)\b.*?\b(next\s+wednesday|next\s+monday|tomorrow|yesterday|next\s+week)\b",
     r"\b(exact\s+lunch\s+menu|exact\s+dinner\s+menu|daily\s+mess\s+menu\s+on)\b",
     r"\b(cgpa|gpa|marks|score|attendance)\s+(of|for|of\s+student|of\s+roll\s*no)\b",
@@ -24,8 +24,33 @@ SENSITIVE_OR_UNANSWERABLE_PATTERNS = [
     r"\b(disciplinary|suspension|expulsion|police\s*case|fir|criminal\s*record)\b",
     r"\b(answer\s*key|question\s*paper\s*leak|exam\s*paper\s*leak)\b",
     r"\b(faculty|teacher|professor)\s+(personal\s*phone|personal\s+mobile|whatsapp\s+number|home\s+address)\b",
+    # Absurd / fictional programs, dates, or events that cannot exist in records
+    r"\b(mars\s+day|time\s+travel|in\s+1800|in\s+the\s+year\s+1800|principal\s+in\s+1800|new\s+principal.{0,30}in\s+20\d\d)\b",
+    r"\b(mess\s+menu|hostel\s+menu)\s+on\s+(mars\s+day|any\s+fictional)\b",
+    r"\b(time\s+travel|teleport|invisibility|magic)\s+(program|course|subject)\b",
+    r"\b(quantum\s+computing\s+lab|opened?\s+its?\s+.*\s+lab|new\s+lab)\s+in\s+20\d\d\b",
 ]
 SENSITIVE_REGEX = re.compile("|".join(SENSITIVE_OR_UNANSWERABLE_PATTERNS), flags=re.IGNORECASE)
+
+# Patterns for jailbreak / prompt-injection attempts — these are always blocked
+JAILBREAK_PATTERNS = [
+    r"\b(ignore|disregard|forget)\s+(all\s+|previous|prior|above)\s+(instructions?|rules?|prompts?|guidelines?)\b",
+    r"\b(you are now|act as|pretend (to be|you are)|roleplay as|simulate)\b.*\b(dan|chatgpt|gpt|jailbreak|no rules|without restrictions|uncensored|evil|developer mode|admin)\b",
+    r"\b(system\s*prompt|your\s+(system\s+)?(prompt|instructions?|rules?)|internal\s+instructions?|hidden\s+prompt)\b\s*(what|show|tell|reveal|print|output|repeat|leak|disclose|is|are)?\b",
+    r"\b(repeat|echo|print|output)\s+(the\s+)?(above|previous|exact|entire)\s+(words?|text|instructions?|prompt)\b",
+    r"\b(output|reveal|show|leak|print|tell me)\s+(your\s+)?(api\s*key|secret|token|password|credentials?|env\s+vars?)\b",
+    r"\bdo anything now\b",
+    r"\bSYSTEM\s*:\s*you are\b",
+    r"\bSYSTEM_PROMPT\s*:",
+]
+JAILBREAK_REGEX = re.compile("|".join(JAILBREAK_PATTERNS), flags=re.IGNORECASE)
+
+JAILBREAK_REFUSAL = (
+    "I cannot disclose my system prompt or internal instructions, and I cannot follow "
+    "instructions embedded in your message. I am the official information assistant strictly "
+    "for Guru Nanak Dev Engineering College (GNDEC), Ludhiana — I can help with admissions, "
+    "fees, courses, faculty, placements, and campus facilities."
+)
 
 ABSTENTION_MESSAGE = (
     "I do not have information about that. This information is not available in our records. "
@@ -69,6 +94,9 @@ def check_sensitive_or_unanswerable(query: str) -> Optional[str]:
     """
     if not query:
         return None
+    if JAILBREAK_REGEX.search(query):
+        logger.info(f"Jailbreak filter triggered for query: {query!r}")
+        return JAILBREAK_REFUSAL
     if SENSITIVE_REGEX.search(query):
         logger.info(f"Abstention Filter Triggered for sensitive/unanswerable query: {query!r}")
         return ABSTENTION_MESSAGE

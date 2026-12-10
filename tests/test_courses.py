@@ -13,7 +13,7 @@ async def test_courses_accuracy():
 
     print(f"Asking AI: {params['q']}")
     headers = {
-        "X-API-KEY": "naman@1234"
+        "X-API-KEY": os.getenv("API_KEY", "")
     }
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.get(api_url, params=params, headers=headers)

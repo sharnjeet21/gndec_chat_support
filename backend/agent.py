@@ -35,7 +35,7 @@ from .rag.contracts import PipelineContext, VerificationStatus
 
 # --- Constants & globals ---
 
-API_KEY = os.getenv("API_KEY", "naman@1234")
+API_KEY = os.getenv("API_KEY")
 
 WARNING_TEXT = (
     "I'm here to help with factual questions about GNDEC college. "
@@ -766,6 +766,13 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         except Exception as e:
             logging.warning(f"Cache store failed for query '{query}': {e}")
 
+        # ── Persist chat history (non-fatal) ──────────────────────────────
+        try:
+            await save_message(phone, session_id, "user", query)
+            await save_message(phone, session_id, "assistant", answer)
+        except Exception as e:
+            logging.warning(f"History persistence failed (non-fatal): {e}")
+
         return response
 
     except Exception as e:
@@ -832,11 +839,17 @@ async def answer_stream(query: str, phone: str, session_id: str, lang: str = "au
                 yield json.dumps({"type": "content", "delta": line + "\n"}) + "\n"
                 await asyncio.sleep(0.002)
 
-            # Save to memory and persistence
-            memory.chat_memory.add_user_message(query)
-            memory.chat_memory.add_ai_message(answer)
-            await save_message(phone, session_id, "user", query)
-            await save_message(phone, session_id, "assistant", answer)
+            # Save to memory and persistence (non-fatal: stream must still complete)
+            try:
+                memory.chat_memory.add_user_message(query)
+                memory.chat_memory.add_ai_message(answer)
+            except Exception as e:
+                logging.warning(f"Memory save failed (non-fatal): {e}")
+            try:
+                await save_message(phone, session_id, "user", query)
+                await save_message(phone, session_id, "assistant", answer)
+            except Exception as e:
+                logging.warning(f"Persistence save failed (non-fatal): {e}")
 
             # Add verification metadata at the end
             yield json.dumps({

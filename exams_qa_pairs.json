@@ -1,0 +1,170 @@
+[
+  {
+    "question": "Is the GNDEC examination portal at exams.gndec.ac.in accessible?",
+    "answer": "No. The GNDEC examination portal at https://exams.gndec.ac.in could not be retrieved. Requests to the HTTPS URL and its root/index variants failed with connection/tunnel errors, and HTTP and www variants returned only a 'Bad Gateway' gateway response. Because the portal content and links were not accessible, no exam-related information could be directly extracted from exams.gndec.ac.in. Students are advised to use the alternative GNDEC examination-related portals at academics.gndec.ac.in and exam.gndec.ac.in, and the main GNDEC website at gndec.ac.in, for datesheets, results, fee payment, and other examination information.",
+    "section": "Exams - Access / Retrieval",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://exams.gndec.ac.in/"
+  },
+  {
+    "question": "What is the final datesheet for End Semester Examination Dec, 2026 at GNDEC?",
+    "answer": "GNDEC has published the Final Datesheet for End Semester Examination Dec, 2026 on the Academic Portal at https://academics.gndec.ac.in/datesheet/. The datesheet covers multiple programs including B.Tech. (Civil Engineering, Computer Science and Engineering, Electronics and Communication Engineering, Electrical Engineering, Information Technology, Mechanical Engineering, Production Engineering), MBA, MCA, M.Tech. (various specializations including Computer Science and Engineering, Electronics and Communication Engineering, Electrical Engineering, Environmental Science and Engineering, Industrial Engineering, Power Engineering, Production Engineering, Structural Engineering, VLSI Design, Information Technology, Soil Mechanics and Foundation Engineering, Geo Technical Engineering, Energy Engineering, Mechanical Engineering, Computer Science and Information Technology), Ph.D. (Computer Science and Engineering, Civil Engineering, Electronics and Communication Engineering), B.Tech. (Mechanical Production Engineering), BCA, B.Tech. (Minor in Computer Science and Engineering), M.Tech. (Computer Science and Information Technology), B.Tech. (Minor in Information Technology), B.Tech. (Minor in Electronics and Communication Engineering), B.Tech. (Minor in Electrical Engineering), BBA, B.Voc. (Interior Design), B.Com. (Entrepreneurship), B.Tech. (Robotics and Artificial Intelligence), B.Tech. (Civil Engineering - Lateral Entry for Working Professional), B.Tech. (Mechanical Engineering - Lateral Entry for Working Professional). Students can select Full Time/Part Time and view the datesheet on the portal.",
+    "section": "Exams - Datesheets",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/datesheet/"
+  },
+  {
+    "question": "Which programs are included in the GNDEC End Semester Examination Dec, 2026 datesheet?",
+    "answer": "The Dec, 2026 end semester examination datesheet at GNDEC includes: B.Tech.(Civil Engineering), B.Tech.(Computer Science and Engineering), B.Tech.(Electronics and Communication Engineering), B.Tech.(Electrical Engineering), B.Tech.(Information Technology), B.Tech.(Mechanical Engineering), B.Tech.(Production Engineering), MBA(Masters in Business Administration), MCA(Masters in Computer Application), M.Tech.(Computer Science and Engineering), M.Tech.(Electronics and Communication Engineering), M.Tech.(Electrical Engineering), M.Tech.(Environmental Science and Engineering), M.Tech.(Industrial Engineering), M.Tech.(Power Engineering), M.Tech.(Production Engineering), M.Tech.(Structural Engineering), M.Tech.(VLSI Design), M.Tech.(Information Technology), M.Tech.(Soil Mechanics and Foundation Engineering), M.Tech.(Geo Technical Engineering), M.Tech.(Energy Engineering), M.Tech.(Mechanical Engineering), Ph.D.(Computer Science and Engineering), Ph.D.(Civil Engineering), Ph.D.(Electronics and Communication Engineering), B.Tech.(Mechanical Production Engineering), BCA(Bachelor of Computer Applications), B.Tech.(Minor in Computer Science and Engineering), M.Tech.(Computer Science and Information Technology), B.Tech.(Minor in Information Technology), B.Tech.(Minor in Electronics and Communication Engineering), B.Tech.(Minor in Electrical Engineering), BBA(Bachelor of Business Administration), B.Voc.(Interior Design), B.Com.(Entrepreneurship), B.Tech.(Robotics and Artificial Intelligence), B.Tech.(Civil Engineering - Lateral Entry for Working Professional), B.Tech.(Mechanical Engineering - Lateral Entry for Working Professional).",
+    "section": "Exams - Datesheets",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/datesheet/"
+  },
+  {
+    "question": "Where can I find department-wise datesheet PDFs at GNDEC?",
+    "answer": "GNDEC provides department-wise datesheet PDFs on its website at https://gndec.ac.in/?q=node/98 (Datesheet & Syllabus page). The available department datesheets are: Civil Engineering Department (https://www.gndec.ac.in/pdf/datesheet2/civil.pdf), Computer Science and Engineering Department (https://www.gndec.ac.in/pdf/datesheet2/cse.pdf), Electronics and Communication Department (https://www.gndec.ac.in/pdf/datesheet2/ece.pdf), Electrical Engineering Department (https://www.gndec.ac.in/pdf/datesheet2/ee.pdf), Information Technology Department (https://www.gndec.ac.in/pdf/datesheet2/it.pdf), Mechanical Engineering Department (https://www.gndec.ac.in/pdf/datesheet2/mech.pdf), Production Engineering Department (https://www.gndec.ac.in/pdf/datesheet2/prod.pdf), B.Tech First Year (First Shift) (https://www.gndec.ac.in/pdf/datesheet2/first.pdf), B.Tech First Year (Second Shift) (https://www.gndec.ac.in/pdf/datesheet2/second.pdf), MBA Department (https://www.gndec.ac.in/pdf/datesheet2/mba.pdf), MCA Department (https://www.gndec.ac.in/pdf/datesheet2/mca.pdf).",
+    "section": "Exams - Datesheets",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://gndec.ac.in/?q=node/98"
+  },
+  {
+    "question": "How can I check my end semester examination results at GNDEC?",
+    "answer": "GNDEC provides end semester examination results through the Result Notification Portal at https://academics.gndec.ac.in/resultnotification/. This portal covers End Semester Examinations from Nov.-Dec., 2016 onwards. Students can filter results by Course (B.Tech, M.Tech, MBA, MCA), Department (Information Technology, Computer Science & Engineering, Electrical Engineering, Mechanical Engineering, Civil Engineering, Electronics & Communication Engineering, Production Engineering, Master of Computer Applications, Master of Business Administration, Applied Science), Semester (1-8), and Regular/Reappear status. For exam sessions before Nov.-Dec. 2016, students should visit http://gndec.ac.in/?q=results. The main results page at https://gndec.ac.in/?q=results also links to the result notification portal and provides a 'Show all Result' option at https://www.gndec.ac.in/?q=node/204.",
+    "section": "Exams - Results",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/resultnotification/"
+  },
+  {
+    "question": "What exam sessions are covered by the GNDEC result notification portal?",
+    "answer": "The GNDEC Result Notification Portal (https://academics.gndec.ac.in/resultnotification/) covers End Semester Examinations from Nov.-Dec., 2016 onwards. For previous exam sessions (before Nov.-Dec. 2016), students are directed to click here: http://gndec.ac.in/?q=results.",
+    "section": "Exams - Results",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/resultnotification/"
+  },
+  {
+    "question": "What courses, departments, and semesters can I filter results by on the GNDEC result portal?",
+    "answer": "On the GNDEC Result Notification Portal, results can be filtered by: Course - B.Tech, M.Tech, MBA, MCA; Department - Information Technology, Computer Science & Engineering, Electrical Engineering, Mechanical Engineering, Civil Engineering, Electronics & Communication Engineering, Production Engineering, Master of Computer Applications, Master of Business Administration, Applied Science; Semester - 1, 2, 3, 4, 5, 6, 7, 8; Regular/Reappear - Regular, Reappear.",
+    "section": "Exams - Results",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/resultnotification/"
+  },
+  {
+    "question": "How can I know my examination centre for End Semester Examinations at GNDEC?",
+    "answer": "GNDEC provides a 'Know Your Examination Centre' facility at https://academics.gndec.ac.in/centre_info/. For End Semester Examinations November, 2026, students can enter their University Roll Number to find out their assigned examination centre. GNDEC is an Autonomous College under UGC Act [2(f) and 12(B)].",
+    "section": "Exams - Examination Centre",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/centre_info/"
+  },
+  {
+    "question": "What information do I need to check my examination centre at GNDEC?",
+    "answer": "To check your examination centre at GNDEC, you need to enter your University Roll Number on the 'Know Your Examination Centre' page at https://academics.gndec.ac.in/centre_info/. This service is for End Semester Examinations November, 2026.",
+    "section": "Exams - Examination Centre",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/centre_info/"
+  },
+  {
+    "question": "What is the GNDEC examination portal for students and staff?",
+    "answer": "GNDEC has two examination portals: Examination Portal for Staff at https://exam.gndec.ac.in/ and Examination Portal for Students at https://academics.gndec.ac.in/. The student academic portal requires login with username and password. Students are advised to refer to result notifications before form filling, and for updates related to examinations, candidates are advised to visit the institute website regularly. If a student forgets or loses their college login ID/password, they can click 'Click here to recover your password' which leads to https://academics.gndec.ac.in/forgotpassword/.",
+    "section": "Exams - Exam Portal",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/ex_portal/"
+  },
+  {
+    "question": "How do I log in to the GNDEC examination portal?",
+    "answer": "The GNDEC examination portal at https://exam.gndec.ac.in/ is a login portal requiring Username and Password, with a Sign In button. There is also a 'Forgot / Lost College login ID password? Click here to recover your password' link that directs to https://academics.gndec.ac.in/forgotpassword/. The student academic portal at https://academics.gndec.ac.in/ similarly requires Username and Password with a Show toggle and Sign in to portal button.",
+    "section": "Exams - Exam Portal",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://exam.gndec.ac.in/"
+  },
+  {
+    "question": "What should I do if I forget my GNDEC college login ID or password?",
+    "answer": "If you forget or lose your GNDEC college login ID or password, click 'Click here to recover your password' on the examination portal (https://exam.gndec.ac.in/) or academic portal (https://academics.gndec.ac.in/), which leads to the Password Change Page at https://academics.gndec.ac.in/forgotpassword/. The password recovery is STEP 1 of 3: a One Time Password (OTP) will be sent to your mobile number registered in college records. The OTP is valid for 5 minutes and can be used only once. You need to enter your username to proceed. For username/password assistance: 1) B.Tech. / MBA / MCA / BBA / BCA students should contact their respective department; 2) M.Tech. students should contact the Academic Branch (M.Tech. Clerk).",
+    "section": "Exams - Exam Portal",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/forgotpassword/"
+  },
+  {
+    "question": "Who are the examination coordinators at GNDEC and which departments do they coordinate?",
+    "answer": "GNDEC has department-wise examination coordinators: 1) Mr. Kuldeep Singh - Dept. Exam Coordinator - EE (Electrical Engineering); 2) Mr. Gurjiwan Singh - Dept. Exam Coordinator - MCA, BCA; 3) Er. Gurmeet Kaur - Dept. Exam Coordinator - ME & PE (Mechanical & Production Engineering); 4) Dr. Gurdeepak Singh - Dept. Exam Coordinator - CE (Civil Engineering); 5) Dr. Gurjot Kaur Walia - Dept. Exam Coordinator - ECE (Electronics & Communication Engineering); 6) Dr. Harmohan Singh Dhall - Dept. Exam Coordinator - MBA, BBA; 7) Ms. Rajbir Kaur (Math) - Dept. Exam Coordinator - App. Sci. (Applied Science); 8) Er. Shailja - Dept. Exam Coordinator - CSE (Computer Science & Engineering); 9) Mr. Amit Kamra - Dept. Exam Coordinator - IT (Information Technology); 10) Ar. Sukhmanjit Singh - Dept. Exam Coordinator - B. Voc.(ID) (Bachelor of Vocational Interior Design).",
+    "section": "Exams - Exam Coordinators",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/Exam%20Co-ordinators.pdf"
+  },
+  {
+    "question": "What is the fee deposit schedule for B.Tech, MBA, MCA semester fees at GNDEC?",
+    "answer": "According to the GNDEC Fee Notice (July 2019 to December 2019), the semester fee deposit schedule for all semesters of all branches is: 15.05.2019 to 31.05.2019 - Without fine; 01.06.2019 to 11.06.2019 - With fine of Rs. 1000/-; 12.06.2019 to 18.06.2019 - With fine of Rs. 2000/-; 19.06.2019 onwards (with permission of Principal, GNDEC) - With a fine of Rs. 5000/- and readmission of Rs. 2500/-. The student who fails to deposit college fees in time will have their name struck-off from college rolls, and no registration will be allowed after the above schedule. Fee is accepted through Payment GATEWAY (Credit Card, Debit Card, Net Banking, etc.) and will not be accepted through cheque in any case.",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "What are the fee amounts for B.Tech, MBA, MCA students at GNDEC?",
+    "answer": "GNDEC fee details for B.Tech, MBA & MCA (July 2019 to December 2019 session): For 7th Sem. (B.Tech All Branches) Batch 2016-17 LEET 2017-18: General category Day Scholar Rs. 44539, Hosteller Rs. 54728; SC/ST (Eligible) Day Scholar Rs. 5669, Hosteller Rs. 15858; FEE WAIVER Day Scholar Rs. 14539, Hosteller Rs. 24728; Gill Donor Day Scholar Rs. 14539, Hosteller Rs. 24728. Same LEET columns apply. For 5th Sem. (B.Tech All Branches & MCA) Batch 2017-18 LEET 2018-19: General Day Scholar Rs. 44539, Hosteller Rs. 54728; SC/ST (Eligible) Day Scholar Rs. 5669, Hosteller Rs. 15858; FEE WAIVER Day Scholar Rs. 14539, Hosteller Rs. 24728; Gill Donor Day Scholar Rs. 14539, Hosteller Rs. 24728. For 3rd Sem. (B.Tech All Branches 2018-19 Batch): General Day Scholar Rs. 44539, Hosteller Rs. 54102; SC/ST (Eligible) Day Scholar Rs. 5669, Hosteller Rs. 15232; FEE WAIVER Day Scholar Rs. 14539, Hosteller Rs. 24102; Gill Donor Day Scholar Rs. 14539, Hosteller Rs. 24102. For 3rd Sem. MBA Batch 2018-19: General Day Scholar Rs. 44539, Hosteller Rs. 54717; SC/ST (Eligible) Day Scholar Rs. 5669, Hosteller Rs. 15847; FEE/WAIVER/Gill Day Scholar Rs. 14539, Hosteller Rs. 24717.",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "How do I pay my semester fees at GNDEC?",
+    "answer": "The registration process for eligible students for the academic session at GNDEC is done through http://academics.gndec.ac.in/. The procedure for fee deposit (except Credit Card, Debit Card, Net Banking) is: 1) Visit the website for 'Online fee Slip' at http://academics.gndec.ac.in/; 2) Fill the form and press SUBMIT; 3) Three copies of Fee Receipt (FR) - Bank Copy, College Use Copy, and Student Copy - are generated in PDF format; 4) Take printout of the Fee Form and sign at earmarked locations on all three copies; 5) Deposit the fee in DD at GNE Gill Branch of Punjab & Sind Bank or any branch of Punjab & Sind Bank through NEFT. NEFT details: Beneficiary Name - Principal, Guru Nanak Dev Engg. College, Ludhiana; Student Name - Class Roll No, Branch, Semester; Account No - SB A/C No 00211000050614; Bank Name - Punjab & Sind Bank, Gill Branch, Ludhiana, Punjab; IFSC Code - PSIB0000021. SC eligible students may contact the dealing hand in student section office before generation of fee slip.",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "What are the NEFT details for fee payment at GNDEC?",
+    "answer": "GNDEC NEFT details for fee payment: Beneficiary Name - Principal, Guru Nanak Dev Engg. College, Ludhiana; Student Name - Class Roll No, Branch, Semester; Account No - SB A/C No 00211000050614; Bank Name - Punjab & Sind Bank, Gill Branch, Ludhiana, Punjab; IFSC Code - PSIB0000021. Students depositing fee through NEFT are advised to submit a copy of fee slip (generated through college website) with the NEFT receipt obtained from the concerned branch.",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "What are the transaction charges for online fee payment at GNDEC?",
+    "answer": "GNDEC transaction charges for online fee payment: Debit Card - Transaction Value <= Rs. 2000: 0.25% per transaction + tax(es); Transaction Value >= Rs. 2000: 0.45% per transaction + tax(es); Credit Card - 0.45% per transaction + tax(es); Net Banking - Rs. 4.50 per transaction + tax(es).",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "What are the M.Tech fee amounts and account numbers at GNDEC?",
+    "answer": "GNDEC M.Tech. Courses (AICTE) fee details: Third Semester - Amount for Regular Rs. 23824/-, Amount for Regular SC Rs. 1224/-, Amount for Part Time Rs. 22324/-; Fifth Semester - Part Time Rs. 22324/-. M.Tech course account numbers: Prod & Industrial Engg - 00211000050621; Electrical & Power Engg. - 00211000050626; Electronics & Comm. Engg. - 00211000050659; Civil Engg. - 00211000050624; Comp Science - 00211000019737. Fee will not be accepted through cheque in any case. M.Tech students depositing fee in a bank other than Punjab and Sind Bank Gill Branch should deposit College Copy of the fee slip with the concerned M.Tech Clerk.",
+    "section": "Exams - Fee Payment",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/FEE_Notice_July_19_%20to_Dec_19.pdf"
+  },
+  {
+    "question": "What programs are offered at GNDEC and what is their sanctioned intake?",
+    "answer": "GNDEC offers the following programs with sanctioned intake: 1) B.Tech.(Civil Engineering) - AICTE - 120; 2) B.Tech.(Computer Science and Engineering) - AICTE - 360; 3) B.Tech.(Electrical Engineering) - AICTE - 120; 4) B.Tech.(Electronics and Communication Engineering) - AICTE - 120; 5) B.Tech.(Information Technology) - AICTE - 180; 6) B.Tech.(Mechanical Engineering) - AICTE - 120; 7) B.Tech.(Robotics and Artificial Intelligence) - AICTE - 60; 8) B.Tech.(Civil Engineering - Lateral Entry for Working Professional) - AICTE - 30; 9) B.Tech.(Mechanical Engineering - Lateral Entry for Working Professional) - AICTE - 30; 10) M.Tech.(Electronics and Communication Engineering) - AICTE - 12; 11) M.Tech.(Environmental Science and Engineering) - AICTE - 6; 12) M.Tech.(Computer Science and Information Technology) - AICTE - 18; 13) M.Tech.(Power Engineering) - AICTE - 12; 14) M.Tech.(Production Engineering) - AICTE - 12; 15) M.Tech.(Structural Engineering) - AICTE - 12; 16) M.Tech.(Computer Science and Engineering) - AICTE - 18; 17) MBA(Masters in Business Administration) - AICTE - 60; 18) MCA(Masters in Computer Application) - AICTE - 60; 19) BCA(Bachelor of Computer Applications) - AICTE - 180; 20) BBA(Bachelor of Business Administration) - AICTE - 60; 21) B.Voc.(Interior Design) - UGC - 30; 22) B.Com.(Entrepreneurship) - UGC - 60.",
+    "section": "Exams - Programs",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/programs/"
+  },
+  {
+    "question": "What are the examination-related links and portals on the GNDEC website?",
+    "answer": "The GNDEC website (https://gndec.ac.in/) Examination section provides: COE Office (https://gndec.ac.in/sites/default/files/sde26.pdf), Grievance Committee (https://gndec.ac.in/sites/default/files/gr_com_exam.pdf), Examination Portal for Staff (https://exam.gndec.ac.in/), Examination Portal for Students (https://academics.gndec.ac.in/), Results (https://gndec.ac.in/?q=results), and Roll of Honour (https://gndec.ac.in/?q=node/28). The Datesheet & Syllabus page (https://gndec.ac.in/?q=node/98) links to department-wise datesheet PDFs. The result notification portal is at https://academics.gndec.ac.in/resultnotification/ for End Semester Examinations Nov.-Dec., 2016 onwards.",
+    "section": "Exams - General",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://gndec.ac.in/"
+  },
+  {
+    "question": "How can I know my Mid Semester Examination (MSE) course and group at GNDEC?",
+    "answer": "GNDEC provides a 'Know Your Mid Semester Examination (MSE) Course and Group' facility at https://academics.gndec.ac.in/knowyour_MSE_detail/. GNDEC is an Autonomous College under UGC Act [2(f) and 12(B)]. Students can use this page to find their MSE course and group details.",
+    "section": "Exams - Mid Semester Examination",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/knowyour_MSE_detail/"
+  },
+  {
+    "question": "What is the makeup exam result for End Semester November, 2019 Examination at GNDEC?",
+    "answer": "GNDEC published the Makeup Exam Provisional Result for End Semester November, 2019 Examination at https://academics.gndec.ac.in/makeup_exam_result/. The result includes Program, University Roll No, Subject Code, Subject Title, Semester details.",
+    "section": "Exams - Results",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/makeup_exam_result/"
+  },
+  {
+    "question": "How can students apply for discrepancy correction in examination records at GNDEC?",
+    "answer": "GNDEC provides a Discrepancy Correction Proforma for student record updation, available for download at https://academics.gndec.ac.in/files/important_notices/Discrepancy_letter.pdf. The form is addressed to the Dean PG & / Co-coordinator PTU Regional Centre Guru Nanak Dev Engineering College. Students fill in S/o/D/o details, PTU Roll No, College Roll No, Branch, and year of B.Tech./MBA/MCA/M.Tech. studies.",
+    "section": "Exams - General",
+    "source_file": "exams.gndec.ac.in",
+    "doc_url": "https://academics.gndec.ac.in/files/important_notices/Discrepancy_letter.pdf"
+  }
+]

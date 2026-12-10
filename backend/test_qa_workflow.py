@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple, Optional, AsyncGenerator
 
 API_BASE = os.getenv("TEST_API_BASE", "http://127.0.0.1:8000")
-API_KEY = os.getenv("TEST_API_KEY", "naman@1234")
+API_KEY = os.getenv("TEST_API_KEY") or os.getenv("API_KEY")
 TIMEOUT = int(os.getenv("TEST_TIMEOUT", "120"))
 
 logging.basicConfig(level=logging.INFO)

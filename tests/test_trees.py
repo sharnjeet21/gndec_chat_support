@@ -2,7 +2,7 @@ import requests
 import json
 import time
 
-api_key = "naman@1234"
+api_key = os.getenv("API_KEY", "")
 session_url = "http://localhost:8000/api/start_session?phone=1234567890"
 ask_url = "http://localhost:8000/api/ask"
 headers = {"X-API-KEY": api_key}

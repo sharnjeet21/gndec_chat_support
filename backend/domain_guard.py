@@ -72,7 +72,7 @@ EXTERNAL_INSTITUTION_REGEX = re.compile("|".join(EXTERNAL_INSTITUTIONS_PATTERNS)
 GNDEC_REGEX = re.compile(r"\b(gndec|gne|guru nanak dev engineering college|guru nanak dev engg college|gne ludhiana|gndec ludhiana|here|our college)\b", flags=re.IGNORECASE)
 
 OOD_PATTERNS = [
-    r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl score|cricket score|olympics|fifa world cup)\b",
+    r"\b(prime minister|president of|capital of|capital city|weather in|crypto|cryptocurrency|bitcoin|ethereum|stock|stocks|stock price|stock market|share price|shares|market cap|ipl|cricket|football match|olympics|fifa world cup|who won (the|ipl|cricket))\b",
     r"\b(write|create|implement|debug|code|generate|give me|show me)\b.*?\b(program|script|code|algorithm|function|class|method|loop|quicksort|sorting|binary search|bubble sort|merge sort|linked list|binary tree|stack|queue|sql query|html|css|javascript|python|c\+\+|java|cpp)\b",
     r"\b(solve (this|the|an|a)?\s*equation|math problem|differentiate|integrate|calculate derivative|theory of relativity|albert einstein|quantum mechanics|quantum entanglement|quantum computing|speed of light|black hole|photosynthesis|mitochondria|gravitation|thermodynamics|nuclear fission|periodic table)\b",
     r"\b\d+[xX]\s*[\^\*]\s*\d+\s*[+-]\s*\d+[xX]\s*[+-]\s*\d+\s*=\s*0\b",   # polynomial equation like 4x^2 + 12x + 9 = 0
@@ -122,9 +122,10 @@ def is_out_of_domain(query: str) -> bool:
     # 4. Dense semantic similarity fallback (faiss_index is IndexFlatIP -> Inner Product = Cosine Similarity)
     # Must use the same query-side prefix as indexing (e5 needs "query: "), or the cosine is meaningless.
     try:
+        import faiss as _faiss
         from .vectorstore import embed_model, faiss_index, META, format_query_embedding_input
         vec = embed_model.encode([format_query_embedding_input(query)], convert_to_numpy=True).astype("float32")
-        faiss.normalize_L2(vec)
+        _faiss.normalize_L2(vec)
         scores, ids = faiss_index.search(vec, 1)
 
         cosine_sim = float(scores[0][0])
