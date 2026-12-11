@@ -1,0 +1,242 @@
+[
+  {
+    "url": "https://appsc.gndec.ac.in/syllabus",
+    "file_name": "B.Tech 1st Year Study Scheme & Syllabus (AppSc page — all batches)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "all",
+    "priority": 100,
+    "note": "Direct page on appsc.gndec.ac.in listing 1st-year B.Tech study scheme & syllabus PDFs (2004–2025 batches)"
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2026-03/ss%20and%20Syllabus%20sem1%2C2%20Dec%202025%20unsigned.pdf",
+    "file_name": "SS and Syllabus Sem 1,2 (Dec 2025) — 1st year",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2025",
+    "priority": 99
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2024-08/B.Tech_1st_year_SS_and_syllabus_2018_onward.pdf",
+    "file_name": "B.Tech 1st Year SS & Syllabus 2018 onwards",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2018",
+    "priority": 98
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2024-08/SS%2BSyllabus2017.pdf",
+    "file_name": "SS + Syllabus 2017 — 1st year",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2017",
+    "priority": 97
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2024-08/2014%20ss%20and%20syllabus.pdf",
+    "file_name": "2014 SS and Syllabus — 1st year",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2014",
+    "priority": 96
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2024-08/2011%20B%20Tech%20first%20year.pdf",
+    "file_name": "2011 B.Tech First Year",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2011",
+    "priority": 95
+  },
+  {
+    "url": "https://appsc.gndec.ac.in/sites/default/files/2024-08/2004%20B%20Tech%20PTU.pdf",
+    "file_name": "2004 B.Tech PTU — 1st year",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "1st-year",
+    "year": "2004",
+    "priority": 94
+  },
+  {
+    "url": "https://cse.gndec.ac.in/?q=node/2",
+    "file_name": "CSE — Courses & Syllabus page",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "cse",
+    "year": "all",
+    "priority": 90,
+    "note": "Computer Science dept courses page with B.Tech CSE scheme & syllabus PDFs"
+  },
+  {
+    "url": "https://ece.gndec.ac.in/?q=node/9",
+    "file_name": "ECE — Courses page (B.Tech & M.Tech schemes 2024)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "ece",
+    "year": "all",
+    "priority": 90,
+    "note": "ECE dept academics page with sem-wise scheme & syllabus PDFs (2024 scheme 3rd–8th sem)"
+  },
+  {
+    "url": "https://me.gndec.ac.in/?q=node/21",
+    "file_name": "Mechanical — Programs/Courses page",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "me",
+    "year": "all",
+    "priority": 90,
+    "note": "ME dept page with B.Tech ME/RAI syllabus 2024, study scheme 2018/2020, M.Tech 2019"
+  },
+  {
+    "url": "https://ce.gndec.ac.in/?q=node/2",
+    "file_name": "Civil — Academics/Courses page",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "ce",
+    "year": "all",
+    "priority": 90,
+    "note": "CE dept academics page with B.Tech Civil & M.Tech Geotech scheme/syllabus PDFs"
+  },
+  {
+    "url": "https://it.gndec.ac.in/?q=courses",
+    "file_name": "IT — Courses page (scheme 2014, sem 3–8 syllabi)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "it",
+    "year": "all",
+    "priority": 90
+  },
+  {
+    "url": "https://ee.gndec.ac.in/?q=node/2",
+    "file_name": "EE — Programmes page (B.Tech/M.Tech schemes)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "ee",
+    "year": "all",
+    "priority": 90
+  },
+  {
+    "url": "https://mba.gndec.ac.in/?q=node/2",
+    "file_name": "MBA — Program page (MBA/BBA syllabus)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "mba",
+    "year": "all",
+    "priority": 90
+  },
+  {
+    "url": "https://mca.gndec.ac.in/?q=node/2",
+    "file_name": "MCA/BCA — Courses page",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "mca",
+    "year": "all",
+    "priority": 90
+  },
+  {
+    "url": "https://architecture.gndec.ac.in/website1/node/4",
+    "file_name": "B.Arch Syllabus page (School of Architecture)",
+    "file_type": "Web page",
+    "category": "syllabus",
+    "branch": "arch",
+    "year": "all",
+    "priority": 90,
+    "note": "School of Architecture syllabus page — links to PTU B.Arch syllabus PDFs"
+  },
+  {
+    "url": "https://cse.gndec.ac.in/BTECH-CSE-2011-0NWARDS.pdf",
+    "file_name": "B.Tech CSE Scheme & Syllabus (Batch 2011 onwards)",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "cse",
+    "year": "2011",
+    "priority": 89
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/B.%20Tech.%20ME%20Syllabus%202024%20R1.pdf",
+    "file_name": "B.Tech ME Syllabus 2024 R1",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "me",
+    "year": "2024",
+    "priority": 89
+  },
+  {
+    "url": "https://ce.gndec.ac.in/sites/default/files/Syllabus_of_B.Tech-Civil.pdf",
+    "file_name": "Syllabus of B.Tech Civil",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "ce",
+    "year": "all",
+    "priority": 89
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/B.%20Tech.%20RAI%20Syllabus%202024_0.pdf",
+    "file_name": "B.Tech RAI Syllabus 2024",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "me",
+    "year": "2024",
+    "priority": 88
+  },
+  {
+    "url": "https://ce.gndec.ac.in/sites/default/files/Study%20scheme%20and%20CO%20of%20UG%202017_Jan_2019.pdf",
+    "file_name": "CE Study Scheme & CO of UG 2017",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "ce",
+    "year": "2017",
+    "priority": 88
+  },
+  {
+    "url": "https://mba.gndec.ac.in/study-scheme-and-syllabsu-2015-onwards.pdf",
+    "file_name": "MBA Study Scheme & Syllabus 2015 onwards",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "mba",
+    "year": "2015",
+    "priority": 88
+  },
+  {
+    "url": "https://mca.gndec.ac.in/sites/default/files/bcasyl2020.pdf",
+    "file_name": "BCA Scheme & Syllabus 2020",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "mca",
+    "year": "2020",
+    "priority": 88
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/B.%20Tech%20Syllabus%20Scheme%202020%20%281%29.pdf",
+    "file_name": "B.Tech Syllabus Scheme 2020",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "me",
+    "year": "2020",
+    "priority": 87
+  },
+  {
+    "url": "https://me.gndec.ac.in/sites/default/files/B.%20Tech%20Syllabus%20Scheme%202018%20%281%29.pdf",
+    "file_name": "B.Tech Syllabus Scheme 2018",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "me",
+    "year": "2018",
+    "priority": 86
+  },
+  {
+    "url": "https://ece.gndec.ac.in/sites/default/files/Syllabus%20-%20M.Tech_.%20ECE.pdf",
+    "file_name": "M.Tech ECE Syllabus",
+    "file_type": "PDF",
+    "category": "syllabus",
+    "branch": "ece",
+    "year": "all",
+    "priority": 85
+  }
+]

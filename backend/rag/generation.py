@@ -4,6 +4,7 @@ Generation stage - calls LLM with accumulated context to produce answer.
 
 from __future__ import annotations
 import logging
+import os
 import time
 from typing import Any
 
@@ -51,11 +52,26 @@ async def generate(input_: GenerationInput) -> GenerationOutput:
     web_parts: list[str] = []
     citations: list[dict] = []
 
+    # ── Context size cap (prevents LLM 413 "request too large" errors) ──────
+    # Groq on-demand tier allows ~7000 input tokens/min ≈ ~28k chars. Cap total
+    # context so system prompt + history + context + question stay well under.
+    MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "20000"))
+    MAX_DOC_CHARS = int(os.getenv("MAX_DOC_CHARS", "4000"))
+    _context_budget = MAX_CONTEXT_CHARS
+
     doc_index = 1
     for doc in input_.retrieval_output.combined_documents:
         content = doc.get("content", "").strip()
         if not content:
             continue
+
+        # Truncate individual oversized docs (e.g. full Green Audit tables)
+        if len(content) > MAX_DOC_CHARS:
+            content = content[:MAX_DOC_CHARS] + "\n[...truncated...]"
+        # Stop adding docs once the context budget is exhausted
+        if _context_budget <= 0:
+            break
+        _context_budget -= len(content)
 
         source_file = doc.get("source_file", "unknown")
         metadata = doc.get("metadata", {})

@@ -83,7 +83,7 @@ if NVIDIA_NIM_API_KEY:
         api_key=NVIDIA_NIM_API_KEY,
         base_url=NVIDIA_NIM_API_BASE,
         max_retries=0,
-        timeout=15.0,
+        timeout=30.0,
     )
 
 if OLLAMA_BASE_URL:

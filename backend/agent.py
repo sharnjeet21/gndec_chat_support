@@ -4,7 +4,8 @@ import asyncio
 import logging
 import os
 import re
-from typing import List, Dict, Any, Tuple, Iterable, AsyncGenerator
+from typing import List, Dict, Any, Tuple, Iterable, AsyncGenerator, Optional
+from urllib.parse import urlparse
 
 try:
     from langchain.memory import ConversationBufferWindowMemory
@@ -110,6 +111,438 @@ def format_source_item(doc: dict, index: int = 1) -> dict:
         "content": doc.get("content", ""),
         "metadata": meta,
     }
+
+
+# ── File / document request detection ────────────────────────────────────────
+# Matches queries like "give me the syllabus PDF", "send the brochure",
+# "share the fee structure document", "I want the timetable file", etc.
+FILE_REQUEST_PATTERNS = [
+    r"\b(give|send|share|provide|download|get)\s+(me\s+)?(the\s+)?(this\s+|that\s+)?(file|document|doc|pdf|brochure|syllabus|timetable|prospectus|circular|notice|form|report|link)\b",
+    r"\b(file|document|pdf|link|url)\s+(link|url|download)\b",
+    r"\b(can\s+i|could\s+i|may\s+i)\s+(get|have|download|see|view)\s+(the\s+)?(file|document|pdf|brochure|syllabus|timetable|fee\s+structure|admission\s+form)\b",
+    r"\bwhere\s+(can\s+i|to)\s+(find|get|download)\s+(the\s+)?(syllabus|brochure|timetable|fee\s+structure|admission\s+form|notice|circular|document|file)\b",
+    r"\b(link|url)\s+(for|of)\s+(the\s+)?(syllabus|brochure|timetable|fee|admission|notice|circular|document|file|pdf)\b",
+    r"\b(give|provide|send)\s+(me\s+)?(this\s+)?(file|document|pdf|doc|image|photo|picture)\b",
+    r"\battach\s+(the\s+)?(file|document|pdf)\b",
+    r"\b(download|get)\s+(the\s+)?(fee\s+structure|admission\s+form|document|file|pdf|brochure|syllabus|timetable|prospectus|circular|notice|information\s+brochure)\b",
+    r"\b\w+\s+(ki\s+)?(pdf|file|document)\b",  # Punjabi/Hinglish: "syllabus ki pdf do"
+    r"\b\w+\s+(ka|ki|ke)\s+(link|pdf|file)\b",   # Hinglish: "brochure ka link chahiye"
+    r"\b(form|report|rules?|data|guidelines?|minutes?|policy|policies)\s+(download|file|pdf|link|document)?\b",  # "admission form", "placement report", "hostel rules pdf"
+    r"\b(admission|application|scholarship|hostel|placement|training|exam|bos|phd|library)\s+(form|report|rules?|data|guidelines?|minutes?|policy|circular|notice|pdf|document|link)\b",
+    r"\b(brochure|prospectus|syllabus|timetable|datesheet|fee\s+structure|result|marksheet|question\s+paper)\b.*\b(file|pdf|link|download|document)\b",
+]
+
+FILE_EXTENSIONS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+                   ".png", ".jpg", ".jpeg", ".gif", ".html", ".htm", ".txt", ".zip")
+
+FILE_REQUEST_RE = re.compile("|".join(FILE_REQUEST_PATTERNS), re.IGNORECASE)
+
+# Pre-built index of all known GNDEC file links (built from scraped datasets)
+_FILE_INDEX_PATH = os.path.join(os.path.dirname(__file__), "data", "file_index.json")
+_file_index_cache: Optional[List[dict]] = None
+
+# Curated syllabus links: 1st year → appsc.gndec.ac.in, other branches → their dept sites
+_SYLLABUS_INDEX_PATH = os.path.join(os.path.dirname(__file__), "data", "syllabus_index.json")
+_syllabus_index_cache: Optional[List[dict]] = None
+
+# Branch aliases detected from query → syllabus_index "branch" key
+BRANCH_ALIASES = {
+    "cse": "cse", "computer": "cse", "cs": "cse",
+    "ece": "ece", "electronics": "ece", "communication": "ece", "ec": "ece",
+    "me": "me", "mech": "me", "mechanical": "me", "production": "me", "rai": "me",
+    "ce": "ce", "civil": "ce",
+    "ee": "ee", "electrical": "ee",
+    "it": "it", "information technology": "it",
+    "mba": "mba", "bba": "mba",
+    "mca": "mca", "bca": "mca", "computer applications": "mca",
+    "arch": "arch", "architecture": "arch",
+    "1st year": "1st-year", "first year": "1st-year", "first yr": "1st-year", "1st yr": "1st-year",
+    "fy": "1st-year", "sem 1": "1st-year", "sem 2": "1st-year", "semester 1": "1st-year", "semester 2": "1st-year",
+    "all branches": "1st-year", "common": "1st-year",
+}
+
+
+def _load_syllabus_index() -> List[dict]:
+    """Load (and cache) the curated syllabus link index."""
+    global _syllabus_index_cache
+    if _syllabus_index_cache is not None:
+        return _syllabus_index_cache
+    try:
+        if os.path.exists(_SYLLABUS_INDEX_PATH):
+            with open(_SYLLABUS_INDEX_PATH, "r", encoding="utf-8") as f:
+                _syllabus_index_cache = json.load(f)
+        else:
+            _syllabus_index_cache = []
+    except Exception as e:
+        logging.warning(f"Could not load syllabus index: {e}")
+        _syllabus_index_cache = []
+    return _syllabus_index_cache
+
+
+def is_syllabus_request(query: str) -> bool:
+    """True if the query is asking for a syllabus/study scheme (any year/branch)."""
+    q = query.lower()
+    return bool(re.search(r"\b(syllabus|syllabi|study\s+scheme|scheme|curriculum|course\s+scheme)\b", q))
+
+
+def _detect_branch(query: str) -> Optional[str]:
+    q = query.lower()
+    best, best_len = None, 0
+    for alias, branch in BRANCH_ALIASES.items():
+        if len(alias) >= 2 and re.search(rf"\b{re.escape(alias)}\b", q) and len(alias) > best_len:
+            best, best_len = branch, len(alias)
+    return best
+
+
+def _detect_year(query: str) -> Optional[str]:
+    m = re.search(r"\b(19|20)\d{2}\b", query.lower())
+    return m.group(0) if m else None
+
+
+def _is_first_year(query: str) -> bool:
+    q = query.lower()
+    return bool(re.search(r"\b(1st|first|1)\s*(year|yr|sem|semester)\b|\bsem\s*[12]\b|\bfirst\s+year\b|\ball\s+branches\b|\bcommon\b", q))
+
+
+def search_syllabus_links(query: str, limit: int = 6) -> List[dict]:
+    """
+    Return curated syllabus links for the query.
+    Rule: 1st year / all-branch syllabus → appsc.gndec.ac.in links.
+          Other branches/years → that branch's dept website links.
+    """
+    idx = _load_syllabus_index()
+    if not idx:
+        return []
+    q_lower = query.lower()
+    branch = _detect_branch(query)
+    year = _detect_year(query)
+    first_year = _is_first_year(query)
+
+    results = []
+    for e in idx:
+        score = e.get("priority", 0)
+        e_branch = e.get("branch", "")
+        e_year = e.get("year", "all")
+
+        # 1st-year request → only 1st-year entries
+        if first_year:
+            if e_branch != "1st-year":
+                continue
+            if year and e_year not in ("all", year):
+                score -= 20
+        # Branch-specific request
+        elif branch:
+            if e_branch == "1st-year":
+                score -= 5  # still show as fallback but lower
+            elif e_branch == branch:
+                score += 20
+            else:
+                continue  # wrong branch
+            if year and e_year not in ("all", year):
+                score -= 10
+        # Generic syllabus request (no branch, no year) → show 1st-year page + all branch pages
+        else:
+            pass
+
+        results.append({**e, "score": score})
+
+    results.sort(key=lambda x: -x.get("score", 0))
+    return results[:limit]
+
+
+# Map common query keywords to file-index categories
+FILE_CATEGORY_KEYWORDS = {
+    "brochure": "brochure", "prospectus": "brochure", "information brochure": "brochure",
+    "syllabus": "syllabus", "scheme": "syllabus", "curriculum": "syllabus", "study scheme": "syllabus",
+    "timetable": "timetable", "time table": "timetable", "datesheet": "timetable", "date sheet": "timetable",
+    "fee": "fee", "fees": "fee", "fee structure": "fee",
+    "admission": "admission", "eligibility": "admission", "counselling": "admission", "checklist": "admission",
+    "notice": "notice", "circular": "notice", "notification": "notice",
+    "placement": "placement", "recruit": "placement", "tnp": "placement",
+    "result": "result", "marksheet": "result",
+    "exam": "exam", "question paper": "exam", "mse": "exam",
+    "library": "library", "book bank": "library", "opac": "library",
+    "hostel": "hostel", "mess": "hostel",
+    "bos": "bos", "board of studies": "bos",
+    "phd": "phd", "thesis": "phd", "synopsis": "phd", "research": "phd",
+    "scholarship": "scholarship", "stipen": "scholarship",
+}
+
+
+def _load_file_index() -> List[dict]:
+    """Load (and cache) the pre-built index of downloadable GNDEC files."""
+    global _file_index_cache
+    if _file_index_cache is not None:
+        return _file_index_cache
+    try:
+        if os.path.exists(_FILE_INDEX_PATH):
+            with open(_FILE_INDEX_PATH, "r", encoding="utf-8") as f:
+                _file_index_cache = json.load(f)
+        else:
+            _file_index_cache = []
+    except Exception as e:
+        logging.warning(f"Could not load file index: {e}")
+        _file_index_cache = []
+    return _file_index_cache
+
+
+def _detect_file_category(query: str) -> Optional[str]:
+    """Detect which file category the user is asking for from the query text."""
+    q = query.lower()
+    best = None
+    best_len = 0
+    for kw, cat in FILE_CATEGORY_KEYWORDS.items():
+        if kw in q and len(kw) > best_len:
+            best, best_len = cat, len(kw)
+    return best
+
+
+def search_file_index(query: str, limit: int = 10) -> List[dict]:
+    """
+    Search the pre-built file index for files matching the query.
+    Returns ranked list of {url, file_name, file_type, category, section}.
+    """
+    idx = _load_file_index()
+    if not idx:
+        return []
+    q_lower = query.lower()
+    cat = _detect_file_category(query)
+    q_words = {w for w in re.findall(r"[a-z]{3,}", q_lower)
+               if w not in {"give", "send", "file", "this", "that", "with", "from", "want", "need", "please", "link", "download", "document", "pdf", "doc"}}
+    # Detect department/branch from query
+    dept_match = None
+    for dept in ("cse", "ece", "mech", "mechanical", "civil", "electrical", "electronics", "it", "mba", "mca", "bca", "bba", "arch", "btech", "mtech"):
+        if re.search(rf"\b{dept}\b", q_lower):
+            dept_match = dept
+            break
+    # Detect year/batch (e.g. 2024, 2018)
+    year_match = re.search(r"\b(20\d{2})\b", q_lower)
+
+    results = []
+    for e in idx:
+        score = 0
+        name_lower = e.get("file_name", "").lower()
+        url_lower = e.get("url", "").lower()
+        sec_lower = e.get("section", "").lower()
+        blob = name_lower + " " + url_lower + " " + sec_lower
+
+        # Strong: category match
+        if cat and e.get("category") == cat:
+            score += 15
+        # Strong: exact phrase from query appears in file name
+        for w in q_words:
+            if len(w) >= 4 and w in name_lower:
+                score += 5
+            elif w in blob:
+                score += 1
+        # Department match
+        if dept_match:
+            d = dept_match
+            aliases = {"mech": ["mech", "me ", "_me_", "production"], "mechanical": ["mech", "me ", "_me_"],
+                       "civil": ["civil", "ce_", "_ce_"], "electrical": ["ee ", "_ee_", "electrical"],
+                       "electronics": ["ece", "electronics"], "it": ["information technology", "_it_"],
+                       "btech": ["b.tech", "btech", "ug"], "mtech": ["m.tech", "mtech", "pg"],
+                       "arch": ["b.arch", "arch"], "cse": ["cse", "computer"]}
+            if any(a in blob for a in aliases.get(d, [d])):
+                score += 8
+        # Year match
+        if year_match and year_match.group(1) in blob:
+            score += 4
+        # Prefer real files; prefer main gndec.ac.in domain
+        if e.get("file_type") in ("PDF", "Word", "Excel", "PowerPoint"):
+            score += 2
+        if "gndec.ac.in/sites/default/files" in url_lower:
+            score += 1
+        # Penalize clearly off-topic files
+        if cat in ("syllabus", "brochure", "fee", "admission", "timetable"):
+            for bad in ("feedback", "alumni", "attendance", "brochures and", "minutes", "meeting", "report guidelines"):
+                if bad in name_lower:
+                    score -= 10
+        # Boost exact category name in filename
+        if cat and cat in name_lower.replace("_", " ").replace("-", " "):
+            score += 6
+        if score > 0:
+            results.append({**e, "score": score})
+
+    results.sort(key=lambda x: -x.get("score", 0))
+    # If category was detected, prefer category matches first
+    if cat:
+        results.sort(key=lambda x: (0 if x.get("category") == cat else 1, -x.get("score", 0)))
+    return results[:limit]
+
+
+def is_file_request(query: str) -> bool:
+    """Return True if the user is asking for a downloadable file/link."""
+    if FILE_REQUEST_RE.search(query):
+        return True
+    # Syllabus/study-scheme requests are always treated as file requests
+    if is_syllabus_request(query):
+        return True
+    return False
+
+
+def _file_type_label(url: str) -> str:
+    """Human-readable label for a file URL based on its extension."""
+    path = urlparse(url).path.lower()
+    for ext, label in [(".pdf", "PDF"), (".docx", "Word document"), (".doc", "Word document"),
+                        (".xlsx", "Excel sheet"), (".xls", "Excel sheet"),
+                        (".pptx", "PowerPoint"), (".ppt", "PowerPoint"),
+                        (".png", "Image"), (".jpg", "Image"), (".jpeg", "Image"),
+                        (".gif", "Image"), (".html", "Web page"), (".htm", "Web page"),
+                        (".zip", "ZIP archive"), (".txt", "Text file")]:
+        if path.endswith(ext):
+            return label
+    return "Document"
+
+
+def extract_file_links(sources: List[dict], query: str = "") -> List[dict]:
+    """
+    Pull downloadable file links out of retrieved sources.
+    Returns list of {"url", "file_name", "file_type", "section"} sorted by relevance.
+    """
+    seen = set()
+    links: List[dict] = []
+    q_lower = (query or "").lower()
+    # Keywords from the query to rank matches (e.g. "syllabus", "brochure", "fee")
+    q_keywords = {w for w in re.findall(r"[a-z]{4,}", q_lower)
+                  if w not in {"give", "send", "file", "this", "that", "with", "from", "want", "need"}}
+
+    for src in sources:
+        candidates = []
+        for key in ("doc_url", "url"):
+            u = src.get(key) or ""
+            if u:
+                candidates.append(u)
+        meta = src.get("metadata", {}) or {}
+        for key in ("url", "doc_url", "source_url", "link"):
+            u = meta.get(key) or ""
+            if u:
+                candidates.append(u)
+        content = src.get("content", "") or ""
+        # Also scan content for embedded URLs pointing at files
+        for m in re.finditer(r'https?://[^\s"\'<>]+', content):
+            candidates.append(m.group(0).rstrip(").,;"))
+
+        section = src.get("section", "") or ""
+        file_name = src.get("file_name", "") or ""
+        for url in candidates:
+            url = url.strip().strip('"').strip("'")
+            # Fix malformed "https://https://" URLs from data
+            if url.lower().startswith("https://https://"):
+                url = url[8:]
+            elif url.lower().startswith("http://http://"):
+                url = url[7:]
+            if not url.lower().startswith(("http://", "https://")):
+                continue
+            if url in seen:
+                continue
+            path = urlparse(url).path.lower()
+            is_file = any(path.endswith(ext) for ext in FILE_EXTENSIONS)
+            is_page = path.endswith((".html", ".htm")) or "/node/" in url or "?q=" in url
+            if not (is_file or is_page):
+                continue
+            seen.add(url)
+            # Relevance score: does the URL/section mention query keywords?
+            score = 0
+            url_lower = url.lower()
+            sec_lower = (section + " " + file_name).lower()
+            for kw in q_keywords:
+                if kw in url_lower:
+                    score += 3
+                if kw in sec_lower:
+                    score += 1
+            links.append({
+                "url": url,
+                "file_name": path.split("/")[-1] or urlparse(url).netloc,
+                "file_type": _file_type_label(url) if is_file else "Web page",
+                "section": section,
+                "is_file": is_file,
+                "score": score,
+            })
+
+    links.sort(key=lambda x: (-x["score"], not x["is_file"]))
+    return links
+
+
+def build_file_links_answer(query: str, sources: List[dict], lang: str = "en") -> Optional[str]:
+    """
+    If the user asked for a file and we found downloadable links in the sources,
+    build a formatted answer listing them. Returns None if no links found.
+    """
+    links = extract_file_links(sources, query)
+    if not links:
+        return None
+
+    top = links[:5]
+    lines = []
+    if any(ord(c) > 0x0C00 for c in query):
+        lines.append("📎sko fájl/link:")
+    else:
+        lines.append("📎 Here are the file(s)/link(s) I found:")
+    lines.append("")
+    for i, l in enumerate(top, 1):
+        icon = "📄" if l.get("is_file", True) else "🔗"
+        label = l.get("file_type", "Document")
+        lines.append(f"{i}. {icon} **{l['file_name']}** ({label})")
+        lines.append(f"   {l['url']}")
+        if l.get("section"):
+            lines.append(f"   _Section: {l['section']}_")
+        lines.append("")
+    if len(links) > 5:
+        lines.append(f"_...and {len(links) - 5} more link(s) available._")
+    lines.append("")
+    lines.append("Tap/click the link to open or download the file.")
+    return "\n".join(lines)
+
+
+def build_file_answer_from_index(query: str, lang: str = "en", limit: int = 10) -> Optional[str]:
+    """
+    When the user asks for a file, search the pre-built GNDEC file index
+    and build a formatted answer with direct download links.
+    Syllabus requests use the curated syllabus index (1st year → appsc, branches → dept sites).
+    Returns None if nothing relevant found.
+    """
+    if is_syllabus_request(query):
+        results = search_syllabus_links(query, limit=8)
+    else:
+        results = search_file_index(query, limit=limit)
+    if not results:
+        return None
+    lines = []
+    if any(ord(c) > 0x0C00 for c in query):
+        lines.append("📎sko fájl/link:")
+    else:
+        lines.append("📎 Here are the file(s)/link(s) I found:")
+    lines.append("")
+    for i, e in enumerate(results[:8], 1):
+        icon = "📄" if e.get("file_type") not in ("Web page",) else "🔗"
+        lines.append(f"{i}. {icon} **{e['file_name']}** ({e.get('file_type', 'Document')})")
+        lines.append(f"   {e['url']}")
+        if e.get("note"):
+            lines.append(f"   _{e['note']}_")
+        lines.append("")
+    if len(results) > 8:
+        lines.append(f"_...and {len(results) - 8} more._")
+    lines.append("Tap/click to open or download.")
+    return "\n".join(lines)
+
+
+def get_file_links_for_query(query: str, sources: Optional[List[dict]] = None, limit: int = 10) -> List[dict]:
+    """
+    Unified entry point: return the best file links for a query.
+    Syllabus requests → curated syllabus index. Other file requests → general file index,
+    falling back to links extracted from retrieval sources.
+    """
+    if is_syllabus_request(query):
+        res = search_syllabus_links(query, limit=limit)
+        if res:
+            return res
+    idx_results = search_file_index(query, limit=limit)
+    if idx_results:
+        return idx_results
+    if sources:
+        return extract_file_links(sources, query)[:limit]
+    return []
 
 
 def _get_memory(phone: str, session_id: str) -> ConversationBufferWindowMemory:
@@ -389,6 +822,32 @@ Answer:"""
 
 # --- Main API functions (refactored to use RAG pipeline) ---
 
+def _resolve_fallback_answer(
+    query: str, answer: str, sources: List[Dict[str, Any]], lang: str
+) -> Tuple[str, Optional[str]]:
+    """Strip LLM unavailable markers and fall back to structured/extractive answers."""
+    if answer == "[LLM_UNAVAILABLE]" or "technical difficulties" in answer:
+        answer = ""
+
+    fallback_status: Optional[str] = None
+    if not answer and sources:
+        if any("fee" in s.get("source_file", "") or "fee_structures" in s.get("source_file", "") for s in sources):
+            answer = build_direct_fee_response(sources, lang)
+        elif any("faculty" in s.get("source_file", "") for s in sources):
+            answer = build_direct_faculty_response(sources, lang)
+        else:
+            answer = _build_extractive_answer(query, sources, lang)
+
+        if answer:
+            fallback_status = "partially_grounded"
+
+    if not answer:
+        answer = "I'm experiencing technical difficulties. Please try again."
+        fallback_status = "ungrounded"
+
+    return answer, fallback_status
+
+
 async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto") -> Dict[str, Any]:
     """
     Synchronous answer endpoint - now uses the unified RAG pipeline.
@@ -660,12 +1119,23 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
 
         if structured_sources:
             answer = build_direct_response(structured_sources, lang)
-            return {
+            formatted = [format_source_item(s, i + 1) for i, s in enumerate(structured_sources)]
+            # File request: search file index + sources for downloadable links
+            file_links = None
+            if is_file_request(query):
+                file_links = get_file_links_for_query(query, formatted, limit=10)
+                fla = build_file_answer_from_index(query, lang, limit=10)
+                if fla:
+                    answer = f"{answer}\n\n{fla}"
+            resp = {
                 "answer": answer,
-                "sources": [format_source_item(s, i + 1) for i, s in enumerate(structured_sources)],
+                "sources": formatted,
                 "cached": False,
                 "verification_status": "grounded",
             }
+            if file_links:
+                resp["file_links"] = file_links
+            return resp
 
         # Run the RAG pipeline
         ctx = await answer_query(query, phone, session_id, lang)
@@ -710,10 +1180,6 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         if ctx.generation and ctx.generation.answer:
             answer = ctx.generation.answer
 
-        # If LLM returned an unavailable marker, fall back to extractive answer
-        if answer == "[LLM_UNAVAILABLE]" or "technical difficulties" in answer:
-            answer = ""
-
         sources = []
         verification_status = "unknown"
 
@@ -728,22 +1194,10 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
                 for i, doc in enumerate(ctx.generation.citations)
             ]
 
-        # If LLM unavailable but we have sources, build extractive answer
-        if not answer and sources:
-            # Direct structured responses first
-            if any("fee" in s.get("source_file", "") or "fee_structures" in s.get("source_file", "") for s in sources):
-                answer = build_direct_fee_response(sources, lang)
-            elif any("faculty" in s.get("source_file", "") for s in sources):
-                answer = build_direct_faculty_response(sources, lang)
-            else:
-                answer = _build_extractive_answer(query, sources, lang)
-
-            if answer:
-                verification_status = "partially_grounded"
-
-        if not answer:
-            answer = "I'm experiencing technical difficulties. Please try again."
-            verification_status = "ungrounded"
+        # If LLM unavailable, fall back to structured/extractive answer
+        answer, fallback_status = _resolve_fallback_answer(query, answer, sources, lang)
+        if fallback_status:
+            verification_status = fallback_status
         elif answer.startswith("Based on GNDEC records"):
             verification_status = "partially_grounded"
         elif ctx.verification:
@@ -752,6 +1206,14 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
         # Check if cached (based on pipeline metadata)
         cached = ctx.metadata.get("cached", False) if ctx.metadata else False
 
+        # ── File/link request: append downloadable links to the answer ────
+        file_links = None
+        if is_file_request(query):
+            file_links = get_file_links_for_query(query, sources, limit=10)
+            fla = build_file_answer_from_index(query, lang, limit=10)
+            if fla:
+                answer = f"{answer}\n\n{fla}" if answer else fla
+
         response = {
             "answer": answer,
             "sources": sources,
@@ -759,6 +1221,8 @@ async def answer_sync(query: str, phone: str, session_id: str, lang: str = "auto
             "verification_status": verification_status,
             "request_id": ctx.request_id,
         }
+        if file_links:
+            response["file_links"] = file_links
 
         # ── Store in semantic cache ───────────────────────────────────────
         try:
@@ -824,14 +1288,28 @@ async def answer_stream(query: str, phone: str, session_id: str, lang: str = "au
             ]
         yield json.dumps({"type": "sources", "sources": sources}) + "\n"
 
+        # File request: also send structured file links chunk
+        file_links = None
+        if is_file_request(query):
+            file_links = get_file_links_for_query(query, sources, limit=10)
+            if file_links:
+                yield json.dumps({"type": "file_links", "file_links": file_links}) + "\n"
+
         # Stream the answer
-        if ctx.generation and ctx.generation.answer:
-            answer = ctx.generation.answer
+        raw_answer = ctx.generation.answer if (ctx.generation and ctx.generation.answer) else ""
+        answer, fallback_status = _resolve_fallback_answer(query, raw_answer, sources, lang)
+        if answer:
             memory = _get_memory(phone, session_id)
 
+            # Append file links to the streamed answer
+            if is_file_request(query):
+                fla = build_file_answer_from_index(query, lang, limit=10)
+                if fla:
+                    answer = f"{answer}\n\n{fla}"
+
             # Check verification status
-            verification_status = "unknown"
-            if ctx.verification:
+            verification_status = fallback_status or "unknown"
+            if not fallback_status and ctx.verification:
                 verification_status = ctx.verification.status.value if hasattr(ctx.verification.status, 'value') else str(ctx.verification.status)
 
             # Stream in chunks (lines)
