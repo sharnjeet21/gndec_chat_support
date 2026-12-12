@@ -43,7 +43,9 @@ def is_gndec_domain(url: str) -> bool:
         return False
 
 def get_serpapi_key() -> Optional[str]:
-    return os.getenv("SERPAPI_KEY")
+    # LOCAL-LLM-ONLY MODE (apache-local-llm branch): SerpAPI cloud search disabled.
+    return None
+    # return os.getenv("SERPAPI_KEY")
 
 def is_always_search() -> bool:
     return os.getenv("SERP_ALWAYS_SEARCH", "true").strip().lower() == "true"

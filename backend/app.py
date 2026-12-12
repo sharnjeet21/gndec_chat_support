@@ -140,41 +140,49 @@ MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
 
 @app.post("/api/transcribe")
 async def transcribe_audio(file: UploadFile = File(...)):
-    """Transcribes an uploaded audio file using Groq Whisper model."""
-    if file.content_type not in ALLOWED_MIMES:
-        raise HTTPException(status_code=400, detail="Invalid file type")
-        
-    content = await file.read()
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=400, detail="File too large")
-        
-    import tempfile
-    from groq import Groq
-    
-    groq_api_key = os.getenv("GROQ_API_KEY")
-    if not groq_api_key:
-        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
-        
-    client = Groq(api_key=groq_api_key)
-    
-    # Save uploaded file to temp file
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".webm") as temp_audio:
-            temp_audio.write(content)
-            temp_path = temp_audio.name
-            
-        with open(temp_path, "rb") as f:
-            transcription = client.audio.transcriptions.create(
-                file=(file.filename, f.read()),
-                model="whisper-large-v3",
-                response_format="json"
-            )
-        
-        os.remove(temp_path)
-        return {"text": transcription.text}
-    except Exception as e:
-        logging.exception("Transcription failed")
-        raise HTTPException(status_code=500, detail=str(e))
+    """Transcribes an uploaded audio file.
+
+    LOCAL-LLM-ONLY MODE (apache-local-llm branch): Groq Whisper is disabled.
+    Returns 503 so the frontend can fall back gracefully.
+    """
+    raise HTTPException(
+        status_code=503,
+        detail="Audio transcription is disabled in local-LLM mode (Groq Whisper commented out)",
+    )
+    # if file.content_type not in ALLOWED_MIMES:
+    #     raise HTTPException(status_code=400, detail="Invalid file type")
+    #
+    # content = await file.read()
+    # if len(content) > MAX_FILE_SIZE:
+    #     raise HTTPException(status_code=400, detail="File too large")
+    #
+    # import tempfile
+    # from groq import Groq
+    #
+    # groq_api_key = os.getenv("GROQ_API_KEY")
+    # if not groq_api_key:
+    #     raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+    #
+    # client = Groq(api_key=groq_api_key)
+    #
+    # # Save uploaded file to temp file
+    # try:
+    #     with tempfile.NamedTemporaryFile(delete=False, suffix=".webm") as temp_audio:
+    #         temp_audio.write(content)
+    #         temp_path = temp_audio.name
+    #
+    #     with open(temp_path, "rb") as f:
+    #         transcription = client.audio.transcriptions.create(
+    #             file=(file.filename, f.read()),
+    #             model="whisper-large-v3",
+    #             response_format="json"
+    #         )
+    #
+    #     os.remove(temp_path)
+    #     return {"text": transcription.text}
+    # except Exception as e:
+    #     logging.exception("Transcription failed")
+    #     raise HTTPException(status_code=500, detail=str(e))
 
 
 
