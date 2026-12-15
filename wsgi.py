@@ -31,8 +31,9 @@ if PROJECT_ROOT not in sys.path:
 from dotenv import load_dotenv
 load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 
-# Force local-LLM mode regardless of .env on this branch
-os.environ["MODEL_PROVIDER"] = "OLLAMA"
-os.environ.setdefault("PROVIDER_PRIORITY", "OLLAMA")
+# MODEL_PROVIDER and PROVIDER_PRIORITY are controlled by .env
+# Default in llm.py is PROVIDER_PRIORITY=GROQ,OMNIROUTE,NVIDIA,OLLAMA
+# os.environ.setdefault("MODEL_PROVIDER", "MULTI")
+# os.environ.setdefault("PROVIDER_PRIORITY", "GROQ,OMNIROUTE,NVIDIA,OLLAMA")
 
 from backend.app import app as application  # noqa: E402  (mod_wsgi expects `application`)

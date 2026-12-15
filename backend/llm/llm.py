@@ -35,8 +35,7 @@ GROQ_MODEL_FALLBACK = [
 
 # Provider priority chain: GROQ → OMNIROUTE → NVIDIA → OLLAMA
 # When MODEL_PROVIDER is set to "MULTI" or not set, the chain tries each in order
-# LOCAL-LLM-ONLY MODE (apache-local-llm branch): force Ollama as the sole provider.
-MODEL_PROVIDER = "OLLAMA"  # os.getenv("MODEL_PROVIDER", "OMNIROUTE").upper()
+MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "MULTI").upper()
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_API_BASE = os.getenv("GROQ_API_BASE", "https://api.groq.com/openai/v1")
@@ -66,27 +65,26 @@ OMNIROUTE_MODELS = [
 ]
 
 # Initialize provider-specific clients
-# LOCAL-LLM-ONLY MODE (apache-local-llm branch): cloud providers disabled.
 groq_client: Optional[AsyncOpenAI] = None
 nim_client: Optional[AsyncOpenAI] = None
 ollama_client: Optional[AsyncOpenAI] = None
 omniroute_client: Optional[AsyncOpenAI] = None
 
-# if GROQ_API_KEY:
-#     groq_client = AsyncOpenAI(
-#         api_key=GROQ_API_KEY,
-#         base_url=GROQ_API_BASE,
-#         max_retries=0,
-#         timeout=15.0,
-#     )
+if GROQ_API_KEY:
+    groq_client = AsyncOpenAI(
+        api_key=GROQ_API_KEY,
+        base_url=GROQ_API_BASE,
+        max_retries=0,
+        timeout=15.0,
+    )
 
-# if NVIDIA_NIM_API_KEY:
-#     nim_client = AsyncOpenAI(
-#         api_key=NVIDIA_NIM_API_KEY,
-#         base_url=NVIDIA_NIM_API_BASE,
-#         max_retries=0,
-#         timeout=30.0,
-#     )
+if NVIDIA_NIM_API_KEY:
+    nim_client = AsyncOpenAI(
+        api_key=NVIDIA_NIM_API_KEY,
+        base_url=NVIDIA_NIM_API_BASE,
+        max_retries=0,
+        timeout=30.0,
+    )
 
 if OLLAMA_BASE_URL:
     ollama_client = AsyncOpenAI(
@@ -277,19 +275,17 @@ def _get_model_tiers() -> List[Tuple[str, AsyncOpenAI, str]]:
       4. OLLAMA (fallback)
 
     Can be customized via env:
-      PROVIDER_PRIORITY="GROQ,OMNIROUTE,NVIDIA"
+      PROVIDER_PRIORITY="GROQ,OMNIROUTE,NVIDIA,OLLAMA"
       MODEL_PROVIDER (if set to a single provider name, only that provider is used)
     """
-    # LOCAL-LLM-ONLY MODE (apache-local-llm branch): Ollama only, ignore env overrides.
-    providers = ["OLLAMA"]
-    # provider_env = os.getenv("MODEL_PROVIDER", "").upper()
-    # if provider_env and provider_env not in ("MULTI", "TIERED", "AUTO"):
-    #     # Explicit single provider specified by user
-    #     providers = [provider_env]
-    # else:
-    #     # Default priority requested by user
-    #     priority_str = os.getenv("PROVIDER_PRIORITY", "GROQ,OMNIROUTE,NVIDIA,OLLAMA")
-    #     providers = [p.strip().upper() for p in priority_str.split(",") if p.strip()]
+    provider_env = os.getenv("MODEL_PROVIDER", "").upper()
+    if provider_env and provider_env not in ("MULTI", "TIERED", "AUTO"):
+        # Explicit single provider specified by user
+        providers = [provider_env]
+    else:
+        # Default priority requested by user
+        priority_str = os.getenv("PROVIDER_PRIORITY", "GROQ,OMNIROUTE,NVIDIA,OLLAMA")
+        providers = [p.strip().upper() for p in priority_str.split(",") if p.strip()]
 
     tiers: List[Tuple[str, AsyncOpenAI, str]] = []
 
