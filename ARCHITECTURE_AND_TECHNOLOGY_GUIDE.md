@@ -387,7 +387,7 @@ uvicorn backend.app:app --host 0.0.0.0 --port 8000 --reload
 | `SERP_ENGINE` | `google` | Search engine for SerpAPI queries |
 | `NVIDIA_NIM_API_KEY` | *(set in .env)* | NVIDIA NIM API key |
 | `NVIDIA_NIM_API_BASE` | `https://integrate.api.nvidia.com/v1` | NVIDIA base URL |
-| `NVIDIA_MODELS` | `nvidia/nemotron-3-super-120b-a12b,...` | Models to try on NVIDIA NIM |
+| `NVIDIA_MODELS` | `nvidia/nemotron-3.5-super-vl-120b-a12b,...` | Models to try on NVIDIA NIM |
 | `OMNIROUTE_BASE_URL` | `http://localhost:20128/v1` | OmniRoute proxy URL |
 | `OMNIROUTE_API_KEY` | *(set in .env)* | OmniRoute API key |
 | `OMNIROUTE_MODELS` | `xpl-/gpt-6-sol,xpl-/claude-opus-5.5,...` | Models to try on OmniRoute |
