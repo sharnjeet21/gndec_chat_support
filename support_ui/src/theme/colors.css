@@ -1,0 +1,186 @@
+/**
+ * GNDEC UI Color Theme
+ *
+ * Single source of truth for all colors in the application.
+ * Modify this file to change the entire color scheme.
+ *
+ * Usage: Import this file in index.css with: @import "./theme/colors.css";
+ */
+
+
+:root {
+  /* GNDEC Blue - Main brand color */
+  --color-brand-primary: #0066b3;
+  --color-brand-primary-hover: #005299;
+  --color-brand-primary-light: #e6f0fa;
+  --color-brand-primary-dark: #003d73;
+
+  /* GNDEC Gold - Accent color */
+  --color-brand-accent: #d4a817;
+  --color-brand-accent-hover: #b89114;
+  --color-brand-accent-light: #fdf5e6;
+}
+
+:root {
+  /* Primary actions, links, focus states */
+  --color-primary: var(--color-brand-primary);
+  --color-primary-hover: var(--color-brand-primary-hover);
+  --color-primary-light: var(--color-brand-primary-light);
+
+  /* Secondary actions, less prominent */
+  --color-secondary: #6c757d;
+  --color-secondary-hover: #5a6268;
+  --color-secondary-light: #f1f3f5;
+
+  /* Success states, positive actions */
+  --color-success: #1e7e34;
+  --color-success-hover: #155724;
+  --color-success-light: #d4edda;
+
+  /* Warning states, caution */
+  --color-warning: #d4a817;
+  --color-warning-hover: #b89114;
+  --color-warning-light: #fff3cd;
+
+  /* Error states, destructive actions */
+  --color-error: #c82333;
+  --color-error-hover: #bd2130;
+  --color-error-light: #f8d7da;
+
+  /* Info states, neutral information */
+  --color-info: #0c5460;
+  --color-info-hover: #094049;
+  --color-info-light: #d1ecf1;
+}
+
+
+:root {
+  /* Text colors */
+  --color-text-primary: #1a1a2e;      /* Main body text */
+  --color-text-secondary: #4a4a68;    /* Secondary text, labels */
+  --color-text-muted: #6c757d;        /* Placeholders, hints */
+  --color-text-inverse: #ffffff;      /* Text on dark backgrounds */
+  --color-text-link: var(--color-brand-primary);
+
+  /* Background colors */
+  --color-bg-primary: #ffffff;         /* Main background (cards, panels) */
+  --color-bg-secondary: #f8f9fa;       /* Page background */
+  --color-bg-tertiary: #e9ecef;        /* Subtle sections, dividers */
+  --color-bg-inverse: #1a1a2e;         /* Dark background (footer, modals) */
+  --color-bg-brand: var(--color-brand-primary-light); /* Brand-tinted background */
+
+  /* Border colors */
+  --color-border-primary: #dee2e6;     /* Default borders */
+  --color-border-secondary: #ced4da;   /* Input borders, focus */
+  --color-border-brand: var(--color-brand-primary);   /* Brand borders */
+  --color-border-focus: var(--color-brand-primary);   /* Focus rings */
+
+  /* Divider lines */
+  --color-divider: #e9ecef;
+}
+
+:root {
+  /* Chat bubbles */
+  --color-chat-user-bg: var(--color-brand-primary);
+  --color-chat-user-text: #ffffff;
+  --color-chat-assistant-bg: #ffffff;
+  --color-chat-assistant-text: var(--color-text-primary);
+  --color-chat-assistant-border: var(--color-border-primary);
+
+  /* Input fields */
+  --color-input-bg: #ffffff;
+  --color-input-border: var(--color-border-primary);
+  --color-input-border-focus: var(--color-border-focus);
+  --color-input-placeholder: var(--color-text-muted);
+  --color-input-text: var(--color-text-primary);
+
+  /* Buttons */
+  --color-btn-primary-bg: var(--color-brand-primary);
+  --color-btn-primary-text: #ffffff;
+  --color-btn-primary-hover: var(--color-brand-primary-hover);
+  --color-btn-secondary-bg: var(--color-secondary);
+  --color-btn-secondary-text: #ffffff;
+  --color-btn-secondary-hover: var(--color-secondary-hover);
+  --color-btn-outline-border: var(--color-brand-primary);
+  --color-btn-outline-text: var(--color-brand-primary);
+  --color-btn-outline-hover: var(--color-brand-primary-light);
+
+  /* Panels / Cards */
+  --color-panel-bg: #fffff0;           /* Ivory tint for institutional feel */
+  --color-panel-border: #e0e0e0;
+  --color-panel-shadow: rgba(0, 0, 0, 0.05);
+
+  /* Scrollbars */
+  --color-scrollbar-track: transparent;
+  --color-scrollbar-thumb: rgba(0, 0, 0, 0.15);
+  --color-scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+
+  /* Typing indicator */
+  --color-typing-dot: var(--color-brand-primary);
+
+  /* Markdown content */
+  --color-markdown-table-header: #f1f5f7;
+  --color-markdown-table-row-even: #f9f9f9;
+  --color-markdown-table-border: #ccc;
+  --color-markdown-code-bg: rgba(0, 0, 0, 0.05);
+}
+
+
+@theme {
+  /* Brand colors for Tailwind */
+  --color-brand-50: #e6f0fa;
+  --color-brand-100: #cce0f5;
+  --color-brand-200: #99c2eb;
+  --color-brand-300: #66a3e0;
+  --color-brand-400: #3385d6;
+  --color-brand-500: #0066b3;   /* Main brand */
+  --color-brand-600: #005299;
+  --color-brand-700: #003d73;
+  --color-brand-800: #00294d;
+  --color-brand-900: #001426;
+
+  --color-gold-50: #fdf5e6;
+  --color-gold-100: #fae8b8;
+  --color-gold-200: #f5d374;
+  --color-gold-300: #f0bd3c;
+  --color-gold-400: #e8a80f;
+  --color-gold-500: #d4a817;   /* Accent */
+  --color-gold-600: #b89114;
+  --color-gold-700: #927310;
+  --color-gold-800: #6b560c;
+  --color-gold-900: #443908;
+
+  /* Semantic color mappings for Tailwind */
+  --color-primary-50: var(--color-primary-light);
+  --color-primary-500: var(--color-primary);
+  --color-primary-600: var(--color-primary-hover);
+  --color-primary-700: var(--color-primary-dark);
+
+  --color-success-50: var(--color-success-light);
+  --color-success-500: var(--color-success);
+  --color-success-600: var(--color-success-hover);
+
+  --color-warning-50: var(--color-warning-light);
+  --color-warning-500: var(--color-warning);
+  --color-warning-600: var(--color-warning-hover);
+
+  --color-error-50: var(--color-error-light);
+  --color-error-500: var(--color-error);
+  --color-error-600: var(--color-error-hover);
+
+  --color-neutral-50: #f8f9fa;
+  --color-neutral-100: #f1f3f5;
+  --color-neutral-200: #e9ecef;
+  --color-neutral-300: #dee2e6;
+  --color-neutral-400: #ced4da;
+  --color-neutral-500: #adb5bd;
+  --color-neutral-600: #868e96;
+  --color-neutral-700: #6c757d;
+  --color-neutral-800: #495057;
+  --color-neutral-900: #343a40;
+
+  /* Surface colors */
+  --color-surface-50: #fffff0;
+  --color-surface-100: #ffffe0;
+  --color-surface-200: #f5f5dc;
+}
